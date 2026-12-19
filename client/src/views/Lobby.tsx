@@ -1,7 +1,16 @@
 import React, { useState } from "react";
-import { ArrowRight, Check, Copy, Shield, Users } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Link2,
+  Plus,
+  Shield,
+  Users,
+} from "lucide-react";
 import type { Difficulty, PublicPlayer, PublicRoom } from "@unmasked/shared";
 import { socket } from "../socket";
+import { InviteModal, useInviteUrl } from "../components/InviteModal";
 
 const colors = [
   "#ff4e5c",
@@ -10,6 +19,9 @@ const colors = [
   "#f5b64c",
   "#51d5a4",
   "#ff8f58",
+  "#f472b6",
+  "#a3e635",
+  "#38bdf8",
 ];
 
 const CATEGORIES = ["any", "ethics", "tech", "culture", "hypothetical"];
@@ -25,17 +37,20 @@ export function LobbyView({
   isHost: boolean;
   onLeave: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { inviteUrl } = useInviteUrl(room.code);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const [aiCount, setAiCount] = useState<1 | 2>(1);
   const [topicCategory, setTopicCategory] = useState(room.topicCategory || "any");
   const [customTopic, setCustomTopic] = useState("");
 
-  const copyCode = async () => {
+  const copyText = async (value: string, setter: (v: boolean) => void) => {
     try {
-      await navigator.clipboard?.writeText(room.code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard?.writeText(value);
+      setter(true);
+      setTimeout(() => setter(false), 1800);
     } catch {
       // ignore clipboard restrictions
     }
@@ -59,20 +74,32 @@ export function LobbyView({
           </span>
           <h2>Assemble the room.</h2>
           <p className="muted">
-            Share the code. Someone in this room is already lying.
+            Share the link or room code. Someone in this room is already lying.
           </p>
         </div>
         <div className="roomcode">
           <small>ROOM CODE</small>
           <b>{room.code}</b>
-          <button
-            type="button"
-            aria-label="Copy room code"
-            onClick={copyCode}
-            title={copied ? "Copied!" : "Copy room code"}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-          </button>
+          <div className="roomcode-actions">
+            <button
+              type="button"
+              aria-label="Copy room code"
+              onClick={() => copyText(room.code, setCopiedCode)}
+              title="Copy room code"
+            >
+              {copiedCode ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedCode ? "COPIED" : "CODE"}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Copy invite link"
+              onClick={() => copyText(inviteUrl, setCopiedLink)}
+              title="Copy invite link"
+            >
+              {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
+              <span>{copiedLink ? "COPIED" : "LINK"}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -83,7 +110,7 @@ export function LobbyView({
               className="avatar"
               style={{ background: colors[i % colors.length] }}
             >
-              {p.name[0]}
+              <span>{p.name[0]?.toUpperCase()}</span>
             </div>
             <div>
               <b>{p.name}</b>
@@ -100,6 +127,22 @@ export function LobbyView({
             <span className={p.connected ? "online" : "offline"} />
           </div>
         ))}
+        {room.players.length < 8 && (
+          <button
+            type="button"
+            className="playercard invite-slot"
+            onClick={() => setShowInvite(true)}
+            aria-label="Invite players with link"
+          >
+            <div className="invite-slot-icon">
+              <Plus size={20} />
+            </div>
+            <div>
+              <b>INVITE PLAYERS</b>
+              <small>COPY INVITE LINK</small>
+            </div>
+          </button>
+        )}
       </div>
 
       {isHost && (
@@ -221,6 +264,10 @@ export function LobbyView({
           </p>
         </div>
       </div>
+
+      {showInvite && (
+        <InviteModal roomCode={room.code} onClose={() => setShowInvite(false)} />
+      )}
     </div>
   );
 }

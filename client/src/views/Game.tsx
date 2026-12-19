@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BrainCircuit,
   Clock,
+  Link2,
   LockKeyhole,
   MessageSquare,
   Pin,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Interrogation, PublicPlayer, PublicRoom } from "@unmasked/shared";
 import { socket } from "../socket";
+import { InviteModal } from "../components/InviteModal";
 
 const colors = [
   "#ff4e5c",
@@ -68,6 +70,7 @@ export function GameView({
   const [sideAnswer, setSideAnswer] = useState("");
   const [sideResult, setSideResult] = useState("");
   const [trustFlags, setTrustFlags] = useState<string[]>([]);
+  const [showInvite, setShowInvite] = useState(false);
   const [now, setNow] = useState(Date.now());
   const typingTimer = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -193,6 +196,14 @@ export function GameView({
           </h2>
         </div>
         <div className="phase">
+          <button
+            type="button"
+            className="invite-header-btn"
+            onClick={() => setShowInvite(true)}
+            aria-label="Copy or share invite link"
+          >
+            <Link2 size={13} /> INVITE
+          </button>
           {countdown && (
             <span className="phase-timer">
               <Clock size={14} /> {countdown}
@@ -728,6 +739,9 @@ export function GameView({
             {sideResult && <div className="side-result">{sideResult}</div>}
           </div>
         </div>
+      )}
+      {showInvite && (
+        <InviteModal roomCode={room.code} onClose={() => setShowInvite(false)} />
       )}
     </div>
   );

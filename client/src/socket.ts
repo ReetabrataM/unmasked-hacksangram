@@ -1,7 +1,7 @@
 import { io, type Socket } from "socket.io-client";
 import type { ClientToServerEvents, ServerToClientEvents } from "@unmasked/shared";
 
-const SERVER_URL =
+export const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ??
   `${window.location.protocol}//${window.location.hostname}:4000`;
 

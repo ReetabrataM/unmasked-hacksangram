@@ -1,11 +1,12 @@
 import React from "react";
-import { ArrowRight, ChevronLeft } from "lucide-react";
+import { ArrowRight, ChevronLeft, Link2 } from "lucide-react";
 
 export function AuthView({
   name,
   setName,
   roomCode,
   setRoomCode,
+  invited,
   error,
   onCreate,
   onJoin,
@@ -15,6 +16,7 @@ export function AuthView({
   setName: (v: string) => void;
   roomCode: string;
   setRoomCode: (v: string) => void;
+  invited?: boolean;
   error: string;
   onCreate: () => void;
   onJoin: () => void;
@@ -23,15 +25,21 @@ export function AuthView({
   return (
     <div className="auth">
       <span className="tiny">IDENTITY CHECK // 01</span>
-      <h2>Who are you in the room?</h2>
+      <h2>{invited ? "You've been invited." : "Who are you in the room?"}</h2>
       <p className="muted">
-        Use a name your friends will recognize. This is your visible player
-        identity.
+        {invited
+          ? "Pick a codename to jump straight into the investigation."
+          : "Use a name your friends will recognize. This is your visible player identity."}
       </p>
+      {invited && roomCode && (
+        <div className="invite-banner">
+          <Link2 size={14} /> JOINING ROOM <b>{roomCode}</b>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (roomCode.trim()) onJoin();
+          if (invited || roomCode.trim()) onJoin();
           else onCreate();
         }}
       >
@@ -43,12 +51,25 @@ export function AuthView({
           onChange={(e) => setName(e.target.value)}
         />
         <div className="authbuttons">
-          <button type="button" className="primary" onClick={onCreate}>
-            CREATE PRIVATE ROOM <ArrowRight size={16} />
-          </button>
-          <button type="button" className="outline" onClick={onJoin}>
-            JOIN ROOM
-          </button>
+          {invited ? (
+            <>
+              <button type="submit" className="primary">
+                JOIN ROOM {roomCode} <ArrowRight size={16} />
+              </button>
+              <button type="button" className="outline" onClick={onCreate}>
+                CREATE NEW
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="primary" onClick={onCreate}>
+                CREATE PRIVATE ROOM <ArrowRight size={16} />
+              </button>
+              <button type="button" className="outline" onClick={onJoin}>
+                JOIN ROOM
+              </button>
+            </>
+          )}
         </div>
         <div className="join">
           <input

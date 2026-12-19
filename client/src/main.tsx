@@ -14,6 +14,7 @@ function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
+  const [invited, setInvited] = useState(false);
   const [playerId, setPlayerId] = useState("");
   const [room, setRoom] = useState<PublicRoom | null>(null);
   const [error, setError] = useState("");
@@ -24,6 +25,7 @@ function App() {
     const urlCode = new URLSearchParams(window.location.search).get("room");
     if (urlCode) {
       setRoomCode(urlCode.toUpperCase());
+      setInvited(true);
       setView("auth");
     }
 
@@ -181,10 +183,14 @@ function App() {
           setName={setName}
           roomCode={roomCode}
           setRoomCode={setRoomCode}
+          invited={invited}
           error={error}
           onCreate={handleCreate}
           onJoin={handleJoin}
-          onBack={() => setView("home")}
+          onBack={() => {
+            setInvited(false);
+            setView("home");
+          }}
         />
       )}
       {view === "lobby" && room && (

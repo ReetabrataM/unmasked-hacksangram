@@ -9,6 +9,7 @@ dotenv.config({
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { Server } from "socket.io";
 import type { ClientToServerEvents, ServerToClientEvents } from "@unmasked/shared";
 import { MemoryStore } from "./store/MemoryStore.js";
@@ -32,6 +33,22 @@ const timers = new RoomTimers();
 
 app.get("/health", (_, res) =>
   res.json({ ok: true, service: "unmasked-server", rooms: store.size() }),
+);
+
+function getLanIPv4(): string | null {
+  const nets = networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const entry of entries ?? []) {
+      if (entry.family === "IPv4" && !entry.internal) {
+        return entry.address;
+      }
+    }
+  }
+  return null;
+}
+
+app.get("/network", (_, res) =>
+  res.json({ lanHost: getLanIPv4() }),
 );
 
 const http = createServer(app);
