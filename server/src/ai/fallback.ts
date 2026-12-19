@@ -1,26 +1,53 @@
 import type { AIProvider, AIReply, ReplyContext } from "./AIProvider.js";
 
-const TEMPLATES = [
+const TEMPLATES_EN = [
   (snippet: string) =>
     snippet
-      ? `honestly idk about "${snippet}" — feels a bit too neat, what made you go there?`
+      ? `honestly idk about "${snippet}" — feels a bit too safe, why are we all agreeing?`
       : "honestly i'd rather hear one real example before picking a side",
   (snippet: string) =>
     snippet
-      ? `fair point on "${snippet}" i guess, though i think people say that without living it`
+      ? `wait why is everyone glossing over "${snippet}"? kinda sus ngl`
       : "that sounds reasonable on paper, not sure i buy it in practice",
   (snippet: string) =>
     snippet
-      ? `wait why are we locking in on "${snippet}" already? nobody else seems convinced`
+      ? `fair point on "${snippet}" i guess, though i think someone here is bluffing`
       : "feels like everyone's playing it super safe right now",
-  () => "not convinced tbh, someone give a less generic take",
-  () => "i lean the other way on this one, depends who you're actually dealing with",
+  () => "not convinced tbh, someone give a less rehearsed take",
+  () => "i lean the other way on this one, depends who you're dealing with",
+];
+
+const TEMPLATES_HI = [
+  (snippet: string) =>
+    snippet ? `yaar "${snippet}" thoda safe lag raha hai ngl` : "bhai thoda real example do yaar",
+  () => "scene thoda sus lag raha hai, sab itna agree kyun kar rahe?",
+  () => "sahi hai par mujhe nahi lagta sab sach bol rahe hain",
+];
+
+const TEMPLATES_BN = [
+  (snippet: string) =>
+    snippet ? `bhai "${snippet}" ektu safe lagche na?` : "ekdom real kichu bolo bhai",
+  () => "sob kichu bishal chill dekhacche, ektu sus lagche kintu",
+  () => "seta thik ache, kintu keu na keu ekhane bluff marcche",
 ];
 
 export class FallbackProvider implements AIProvider {
   name = "fallback";
 
   async reply(ctx: ReplyContext): Promise<AIReply> {
+    if (ctx.isDefense) {
+      return {
+        reply:
+          ctx.language === "hinglish"
+            ? "yaar mujhe vote mat karo, main literally tum logon ki taraf hi hoon!"
+            : ctx.language === "banglish"
+              ? "bhai amake vote dio na, ami ekdom legit player, onno keu bluff korche!"
+              : "don't waste the vote on me — look at how quiet the actual sus ones got",
+        strategy: "defend",
+        suspicion: Math.min(100, ctx.suspicion + 15),
+      };
+    }
+
     const cleanLatest = ctx.latestMessage
       .replace(/["“”]/g, "")
       .trim()
@@ -28,12 +55,22 @@ export class FallbackProvider implements AIProvider {
       .slice(0, 6)
       .join(" ");
 
-    const idx = ctx.recentAIMessages.length % TEMPLATES.length;
-    const text = TEMPLATES[idx](cleanLatest);
+    const pool =
+      ctx.language === "hinglish"
+        ? TEMPLATES_HI
+        : ctx.language === "banglish"
+          ? TEMPLATES_BN
+          : TEMPLATES_EN;
+    const idx = ctx.recentAIMessages.length % pool.length;
     return {
-      reply: text,
-      strategy: ctx.priorStrategy === "build_trust" ? "clarify" : "challenge",
-      suspicion: ctx.suspicion,
+      reply: pool[idx](cleanLatest),
+      strategy:
+        ctx.pointedAtMe > 0
+          ? "defend"
+          : ctx.priorStrategy === "build_trust"
+            ? "accuse"
+            : "challenge",
+      suspicion: ctx.pointedAtMe > 0 ? Math.min(100, ctx.suspicion + 12) : ctx.suspicion,
     };
   }
 }

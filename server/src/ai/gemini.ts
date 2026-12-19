@@ -10,7 +10,15 @@ const RESPONSE_SCHEMA = {
     reply: { type: "STRING" },
     strategy: {
       type: "STRING",
-      enum: ["build_trust", "challenge", "redirect", "clarify", "concede"],
+      enum: [
+        "build_trust",
+        "challenge",
+        "redirect",
+        "clarify",
+        "concede",
+        "accuse",
+        "defend",
+      ],
     },
     suspicion: { type: "INTEGER" },
   },
@@ -31,6 +39,7 @@ export class GeminiProvider implements AIProvider {
     const userPayload = {
       topic: ctx.topic,
       players: ctx.players,
+      pointedSummary: ctx.pointedSummary,
       recentHumanStyleExamples: ctx.recentHumanMessages.slice(-6),
       transcript: ctx.transcript,
       latestMessage: ctx.latestMessage,
@@ -53,7 +62,7 @@ export class GeminiProvider implements AIProvider {
           },
         ],
         generationConfig: {
-          temperature: 0.85,
+          temperature: 0.88,
           maxOutputTokens: 320,
           responseMimeType: "application/json",
           responseSchema: RESPONSE_SCHEMA,

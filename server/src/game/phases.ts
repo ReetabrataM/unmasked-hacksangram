@@ -1,22 +1,27 @@
 import { randomBytes } from "node:crypto";
-import type { Phase, Player, Room } from "@unmasked/shared";
-import { pickTopic } from "../topics.js";
+import type { Phase, Player, Room, SpecialRole } from "@unmasked/shared";
+import { pickCaseIntro, pickTopic } from "../topics.js";
 
 export const LEGAL_TRANSITIONS: Record<Phase, Phase[]> = {
   lobby: ["discussion"],
-  discussion: ["voting"],
+  discussion: ["defense", "voting"],
+  defense: ["defense", "voting"],
   voting: ["voting", "discussion", "reveal"],
   reveal: ["lobby"],
 };
 
 export const generateRoomCode = (): string =>
-  randomBytes(4).toString("base64url").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase().padEnd(6, "X");
+  randomBytes(4)
+    .toString("base64url")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 6)
+    .toUpperCase()
+    .padEnd(6, "X");
 
 export const generateId = (prefix = ""): string =>
   `${prefix}${randomBytes(6).toString("hex")}`;
 
-export const generateToken = (): string =>
-  randomBytes(24).toString("hex");
+export const generateToken = (): string => randomBytes(24).toString("hex");
 
 export function canTransition(from: Phase, to: Phase): boolean {
   return LEGAL_TRANSITIONS[from].includes(to);
@@ -42,7 +47,7 @@ export function createRoom(hostName: string): {
 } {
   const hostId = generateId("p_");
   const token = generateToken();
-  const initialTopic = pickTopic("any");
+  const initialTopic = pickTopic("any", [], undefined, "english");
   const host: Player = {
     id: hostId,
     name: hostName.trim().slice(0, 24),
@@ -51,6 +56,9 @@ export function createRoom(hostName: string): {
     connected: true,
     eliminated: false,
     role: "player",
+    specialRole: "none",
+    powerUsed: false,
+    whisperBudget: 2,
     token,
   };
   const room: Room = {
@@ -71,6 +79,23 @@ export function createRoom(hostName: string): {
     aiStrategy: {},
     aiPersona: {},
     aiBusy: {},
+    aiObjectives: [],
+    aiTimeline: [],
+    mimicTargetId: null,
+    mode: "classic",
+    language: "english",
+    roundFormat: "free_chat",
+    rotateRounds: true,
+    enableMole: true,
+    enablePowers: true,
+    enableDefense: true,
+    isDailyChallenge: false,
+    caseIntro: pickCaseIntro(),
+    points: {},
+    pointCooldowns: {},
+    defenseQueue: [],
+    defenseSpeakerId: null,
+    whispers: [],
     difficulty: "normal",
     aiCount: 1,
     pins: [],
@@ -81,6 +106,52 @@ export function createRoom(hostName: string): {
     lastActiveAt: Date.now(),
   };
   return { room, host, token };
+}
+
+export function assignSpecialRoles(room: Room): void {
+  const humans = room.players.filter((p) => !p.isAI && p.role === "player");
+  for (const p of room.players) {
+    p.specialRole = "none";
+    p.powerUsed = false;
+    p.mutedUntil = undefined;
+    p.whisperBudget = 2;
+  }
+
+  const shuffled = [...humans].sort(() => Math.random() - 0.5);
+  let cursor = 0;
+
+  if (room.enableMole && shuffled.length >= 3) {
+    shuffled[cursor].specialRole = "mole";
+    cursor += 1;
+  }
+
+  if (room.enablePowers) {
+    const powerPool: SpecialRole[] = ["detective", "silencer", "spotlight"];
+    for (let i = 0; cursor < shuffled.length; i++, cursor++) {
+      shuffled[cursor].specialRole = powerPool[i % powerPool.length];
+    }
+  }
+}
+
+export function selectDefenseQueue(room: Room): string[] {
+  const active = room.players.filter(
+    (p) => !p.eliminated && p.role === "player",
+  );
+  if (active.length < 2) return [];
+
+  const counts = new Map<string, number>();
+  for (const targetId of Object.values(room.points)) {
+    counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+  }
+
+  const ranked = [...active].sort(
+    (a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0),
+  );
+  const withPoints = ranked.filter((p) => (counts.get(p.id) ?? 0) > 0);
+  if (withPoints.length >= 2) {
+    return withPoints.slice(0, 2).map((p) => p.id);
+  }
+  return [];
 }
 
 export function hasDuplicateName(room: Room, name: string): boolean {
@@ -115,8 +186,17 @@ export function verifyRejoin(
   return player;
 }
 
-export function resetForRematch(room: Room, category?: string, customTopic?: string): void {
-  const nextTopic = pickTopic(category ?? room.topicCategory, room.usedTopics, customTopic);
+export function resetForRematch(
+  room: Room,
+  category?: string,
+  customTopic?: string,
+): void {
+  const nextTopic = pickTopic(
+    category ?? room.topicCategory,
+    room.usedTopics,
+    customTopic,
+    room.language,
+  );
   room.topic = nextTopic.topic;
   room.topicCategory = nextTopic.category;
   if (!room.usedTopics.includes(nextTopic.topic)) {
@@ -131,6 +211,10 @@ export function resetForRematch(room: Room, category?: string, customTopic?: str
       ready: p.id === room.hostId,
       eliminated: false,
       role: "player",
+      specialRole: "none",
+      powerUsed: false,
+      mutedUntil: undefined,
+      whisperBudget: 2,
     }));
   room.messages = [];
   room.votes = {};
@@ -141,6 +225,20 @@ export function resetForRematch(room: Room, category?: string, customTopic?: str
   room.aiStrategy = {};
   room.aiPersona = {};
   room.aiBusy = {};
+  room.aiObjectives = [];
+  room.aiTimeline = [];
+  room.mimicTargetId = null;
+  room.isDailyChallenge = false;
+  room.dailyDate = undefined;
+  room.humanWord = undefined;
+  room.aiWord = undefined;
+  room.storyStarter = undefined;
+  room.caseIntro = pickCaseIntro();
+  room.points = {};
+  room.pointCooldowns = {};
+  room.defenseQueue = [];
+  room.defenseSpeakerId = null;
+  room.whispers = [];
   room.pins = [];
   room.reactions = {};
   room.interrogations = [];

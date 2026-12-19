@@ -67,9 +67,11 @@ export type VoteResolution =
 
 export function resolveVotes(room: Room): VoteResolution {
   const tally = tallyVotes(room);
+  const moleIds = room.players
+    .filter((p) => !p.isAI && p.specialRole === "mole")
+    .map((p) => p.id);
   const entries = Object.entries(tally).sort((a, b) => b[1] - a[1]);
 
-  // No votes cast -> AI escapes
   if (entries.length === 0) {
     return {
       type: "reveal",
@@ -79,6 +81,8 @@ export function resolveVotes(room: Room): VoteResolution {
         eliminatedId: null,
         reason: "tie_escape",
         tally,
+        moleIds,
+        moleWins: moleIds.length > 0,
       },
     };
   }
@@ -86,7 +90,6 @@ export function resolveVotes(room: Room): VoteResolution {
   const maxVotes = entries[0][1];
   const topIds = entries.filter(([, count]) => count === maxVotes).map(([id]) => id);
 
-  // Tie handling: one 30s runoff between tied candidates; second tie = AI escapes
   if (topIds.length > 1) {
     if (!room.runoffUsed) {
       return { type: "runoff", tiedIds: topIds, tally };
@@ -99,6 +102,8 @@ export function resolveVotes(room: Room): VoteResolution {
         eliminatedId: null,
         reason: "tie_escape",
         tally,
+        moleIds,
+        moleWins: moleIds.length > 0,
       },
     };
   }
@@ -109,15 +114,15 @@ export function resolveVotes(room: Room): VoteResolution {
     ? "runoff_plurality"
     : "plurality";
 
-  // Check remaining active players after elimination
   if (eliminatedPlayer) {
     const remainingActive = room.players.filter(
       (p) => p.id !== eliminatedId && !p.eliminated && p.role === "player",
     );
     const remainingAI = remainingActive.filter((p) => p.isAI);
-    const remainingHumans = remainingActive.filter((p) => !p.isAI);
+    const remainingHumans = remainingActive.filter(
+      (p) => !p.isAI && p.specialRole !== "mole",
+    );
 
-    // Caught an AI
     if (eliminatedPlayer.isAI) {
       const caughtIds = room.players
         .filter((p) => p.isAI && (p.id === eliminatedId || p.eliminated))
@@ -131,13 +136,14 @@ export function resolveVotes(room: Room): VoteResolution {
             eliminatedId,
             reason,
             tally,
+            moleIds,
+            moleWins: false,
           },
         };
       }
       return { type: "continue_round", eliminatedId, tally };
     }
 
-    // Eliminated a human: if humans are now outnumbered or equal to AI (and >= 2 total left), AI wins
     if (remainingHumans.length <= remainingAI.length) {
       const caughtIds = room.players
         .filter((p) => p.isAI && p.eliminated)
@@ -150,16 +156,16 @@ export function resolveVotes(room: Room): VoteResolution {
           eliminatedId,
           reason: "eliminated_humans",
           tally,
+          moleIds,
+          moleWins: moleIds.length > 0,
         },
       };
     }
 
-    // Continue multi-round elimination when enough active humans remain
     if (remainingHumans.length > remainingAI.length && room.players.length >= 4) {
       return { type: "continue_round", eliminatedId, tally };
     }
 
-    // Small rooms (e.g., solo / 2 humans + 1 AI): resolve immediately
     return {
       type: "reveal",
       outcome: {
@@ -168,6 +174,8 @@ export function resolveVotes(room: Room): VoteResolution {
         eliminatedId,
         reason,
         tally,
+        moleIds,
+        moleWins: moleIds.length > 0,
       },
     };
   }
@@ -180,15 +188,20 @@ export function resolveVotes(room: Room): VoteResolution {
       eliminatedId: null,
       reason: "tie_escape",
       tally,
+      moleIds,
+      moleWins: moleIds.length > 0,
     },
   };
 }
 
 export function applyScores(room: Room, outcome: Outcome): void {
   const aiSet = new Set(room.aiIds);
+  const moleSet = new Set(outcome.moleIds);
+
   for (const [voterId, targetId] of Object.entries(room.votes)) {
     const voter = room.players.find((p) => p.id === voterId);
     if (!voter || voter.isAI) continue;
+    if (moleSet.has(voterId)) continue; // Mole is scored separately
     if (aiSet.has(targetId)) {
       room.scores[voterId] = (room.scores[voterId] || 0) + 1;
     } else {
@@ -197,11 +210,17 @@ export function applyScores(room: Room, outcome: Outcome): void {
       }
     }
   }
-  if (outcome.humansWin) {
-    for (const p of room.players) {
-      if (!p.isAI && !(p.id in room.scores)) {
-        room.scores[p.id] = 0;
-      }
+
+  // Mole wins bonus if AI survives
+  if (outcome.moleWins) {
+    for (const moleId of outcome.moleIds) {
+      room.scores[moleId] = (room.scores[moleId] || 0) + 2;
+    }
+  }
+
+  for (const p of room.players) {
+    if (!(p.id in room.scores)) {
+      room.scores[p.id] = 0;
     }
   }
 }

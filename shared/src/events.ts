@@ -1,36 +1,58 @@
 import type {
   Difficulty,
+  GameMode,
   Interrogation,
+  LanguagePack,
+  PowerResult,
   PublicRoom,
   RoomAck,
+  RoundFormat,
+  Whisper,
 } from "./types.js";
 
 export type RoomCreatePayload = { name: string };
 export type RoomJoinPayload = { code: string; name: string };
 export type RoomRejoinPayload = { code: string; playerId: string; token: string };
 export type RoomReadyPayload = { code: string };
-export type RoomStartPayload = {
-  code: string;
-  difficulty?: Difficulty;
-  aiCount?: 1 | 2;
-  topicCategory?: string;
-  customTopic?: string;
-};
 export type RoomSettingsPayload = {
   code: string;
   difficulty?: Difficulty;
   aiCount?: 1 | 2;
+  mode?: GameMode;
+  language?: LanguagePack;
+  roundFormat?: RoundFormat;
+  rotateRounds?: boolean;
+  enableMole?: boolean;
+  enablePowers?: boolean;
+  enableDefense?: boolean;
+  isDailyChallenge?: boolean;
   topicCategory?: string;
   customTopic?: string;
 };
+export type RoomStartPayload = RoomSettingsPayload;
 export type RoomRematchPayload = { code: string };
-export type ChatSendPayload = { code: string; text: string };
+export type ChatSendPayload = {
+  code: string;
+  text: string;
+  stance?: "agree" | "disagree";
+};
 export type TypingPayload = { code: string; typing: boolean };
 export type InterrogatePayload = { code: string; targetId: string; text: string };
 export type InterrogateAnswerPayload = {
   code: string;
   interrogationId: string;
   text: string;
+};
+export type WhisperSendPayload = {
+  code: string;
+  targetId: string;
+  text: string;
+};
+export type PointPayload = { code: string; targetId: string };
+export type PowerUsePayload = {
+  code: string;
+  targetId: string;
+  text?: string;
 };
 export type BeginVotePayload = { code: string };
 export type VotePayload = { code: string; targetId: string };
@@ -50,6 +72,15 @@ export interface ClientToServerEvents {
   "player:typing": (payload: TypingPayload) => void;
   "game:interrogate": (payload: InterrogatePayload) => void;
   "game:interrogateAnswer": (payload: InterrogateAnswerPayload) => void;
+  "game:whisper": (
+    payload: WhisperSendPayload,
+    ack?: (res: { ok: boolean; error?: string; whisper?: Whisper }) => void,
+  ) => void;
+  "game:point": (payload: PointPayload) => void;
+  "game:usePower": (
+    payload: PowerUsePayload,
+    ack?: (res: { ok: boolean; error?: string; result?: PowerResult }) => void,
+  ) => void;
   "game:beginVote": (payload: BeginVotePayload) => void;
   "game:vote": (payload: VotePayload) => void;
   "board:pin": (payload: BoardPinPayload) => void;
@@ -68,5 +99,7 @@ export interface ServerToClientEvents {
   "room:state": (room: PublicRoom) => void;
   "player:typing": (payload: { playerId: string; typing: boolean }) => void;
   "interrogate:prompt": (interrogation: Interrogation) => void;
+  "whisper:incoming": (whisper: Whisper) => void;
+  "power:result": (result: PowerResult) => void;
   "room:error": (payload: { message: string }) => void;
 }

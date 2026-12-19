@@ -1,16 +1,28 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
+  Calendar,
   Check,
   Copy,
   Link2,
   Plus,
   Shield,
+  Trophy,
   Users,
 } from "lucide-react";
-import type { Difficulty, PublicPlayer, PublicRoom } from "@unmasked/shared";
-import { socket } from "../socket";
+import type {
+  DailyChallenge,
+  Difficulty,
+  GameMode,
+  LanguagePack,
+  LeaderboardEntry,
+  PublicPlayer,
+  PublicRoom,
+  RoundFormat,
+} from "@unmasked/shared";
+import { SERVER_URL, socket } from "../socket";
 import { InviteModal, useInviteUrl } from "../components/InviteModal";
+import { BADGE_DEFS, loadStats } from "../utils/badges";
 
 const colors = [
   "#ff4e5c",
@@ -24,7 +36,15 @@ const colors = [
   "#38bdf8",
 ];
 
-const CATEGORIES = ["any", "ethics", "tech", "culture", "hypothetical"];
+const CATEGORIES = ["any", "ethics", "tech", "culture", "hypothetical", "desi", "bangla"];
+const ROUND_FORMATS: Array<{ value: RoundFormat; label: string }> = [
+  { value: "free_chat", label: "OPEN DEBATE" },
+  { value: "one_sentence", label: "ONE SENTENCE" },
+  { value: "two_truths", label: "TWO TRUTHS & A LIE" },
+  { value: "finish_story", label: "FINISH THE STORY" },
+  { value: "rapid_fire", label: "RAPID FIRE (10S)" },
+  { value: "hot_take", label: "HOT TAKE" },
+];
 
 export function LobbyView({
   room,
@@ -41,10 +61,33 @@ export function LobbyView({
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
-  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
-  const [aiCount, setAiCount] = useState<1 | 2>(1);
+  const [showDaily, setShowDaily] = useState(false);
+  const [daily, setDaily] = useState<DailyChallenge | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+
+  const [difficulty, setDifficulty] = useState<Difficulty>(room.difficulty || "normal");
+  const [aiCount, setAiCount] = useState<1 | 2>(room.aiCount || 1);
+  const [mode, setMode] = useState<GameMode>(room.mode || "classic");
+  const [language, setLanguage] = useState<LanguagePack>(room.language || "english");
+  const [roundFormat, setRoundFormat] = useState<RoundFormat>(room.roundFormat || "free_chat");
+  const [rotateRounds, setRotateRounds] = useState<boolean>(room.rotateRounds ?? true);
+  const [enableMole, setEnableMole] = useState<boolean>(room.enableMole ?? true);
+  const [enablePowers, setEnablePowers] = useState<boolean>(room.enablePowers ?? true);
+  const [enableDefense, setEnableDefense] = useState<boolean>(room.enableDefense ?? true);
   const [topicCategory, setTopicCategory] = useState(room.topicCategory || "any");
   const [customTopic, setCustomTopic] = useState("");
+
+  const stats = loadStats();
+
+  useEffect(() => {
+    fetch(`${SERVER_URL}/daily`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { challenge?: DailyChallenge; leaderboard?: LeaderboardEntry[] } | null) => {
+        if (d?.challenge) setDaily(d.challenge);
+        if (Array.isArray(d?.leaderboard)) setLeaderboard(d.leaderboard);
+      })
+      .catch(() => {});
+  }, []);
 
   const copyText = async (value: string, setter: (v: boolean) => void) => {
     try {
@@ -56,12 +99,7 @@ export function LobbyView({
     }
   };
 
-  const applySettings = (patch: {
-    difficulty?: Difficulty;
-    aiCount?: 1 | 2;
-    topicCategory?: string;
-    customTopic?: string;
-  }) => {
+  const applySettings = (patch: Record<string, unknown>) => {
     socket.emit("room:settings", { code: room.code, ...patch });
   };
 
@@ -85,7 +123,6 @@ export function LobbyView({
               type="button"
               aria-label="Copy room code"
               onClick={() => copyText(room.code, setCopiedCode)}
-              title="Copy room code"
             >
               {copiedCode ? <Check size={13} /> : <Copy size={13} />}
               <span>{copiedCode ? "COPIED" : "CODE"}</span>
@@ -94,7 +131,6 @@ export function LobbyView({
               type="button"
               aria-label="Copy invite link"
               onClick={() => copyText(inviteUrl, setCopiedLink)}
-              title="Copy invite link"
             >
               {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
               <span>{copiedLink ? "COPIED" : "LINK"}</span>
@@ -102,6 +138,78 @@ export function LobbyView({
           </div>
         </div>
       </div>
+
+      {/* Personal badges & streaks summary */}
+      <div className="stats-bar">
+        <span>
+          <Trophy size={13} /> {stats.wins} WINS / {stats.games} GAMES · STREAK{" "}
+          <b>{stats.currentStreak}</b> (BEST {stats.bestStreak})
+        </span>
+        <div className="badge-strip">
+          {stats.badges.length === 0 ? (
+            <small>Play matches to unlock badges</small>
+          ) : (
+            stats.badges.map((id) => (
+              <span key={id} className="badge-pill" title={BADGE_DEFS[id].desc}>
+                {BADGE_DEFS[id].label}
+              </span>
+            ))
+          )}
+        </div>
+        <button
+          type="button"
+          className="daily-btn"
+          onClick={() => setShowDaily((v) => !v)}
+        >
+          <Calendar size={13} /> DAILY CHALLENGE
+        </button>
+      </div>
+
+      {showDaily && daily && (
+        <div className="daily-card">
+          <div>
+            <span className="tiny">DAILY // {daily.date}</span>
+            <h3>{daily.caseIntro.title}</h3>
+            <p className="muted">
+              Format: <b>{daily.roundFormat.replace("_", " ").toUpperCase()}</b> ·
+              Language: <b>{daily.language.toUpperCase()}</b> · Difficulty:{" "}
+              <b>{daily.difficulty.toUpperCase()}</b>
+            </p>
+            {isHost && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() =>
+                  socket.emit("room:start", {
+                    code: room.code,
+                    isDailyChallenge: true,
+                    enableMole,
+                    enablePowers,
+                    enableDefense,
+                  })
+                }
+              >
+                LAUNCH DAILY CHALLENGE <ArrowRight size={15} />
+              </button>
+            )}
+          </div>
+          <div className="daily-board">
+            <span className="tiny">TODAY&apos;S LEADERBOARD</span>
+            {leaderboard.length === 0 ? (
+              <small className="muted">No entries yet — be first!</small>
+            ) : (
+              leaderboard.slice(0, 5).map((e, idx) => (
+                <div className="score-row" key={`${e.name}-${idx}`}>
+                  <span>
+                    #{idx + 1} {e.name}
+                  </span>
+                  <b>{e.score} PTS</b>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="players">
         {room.players.map((p, i) => (
@@ -148,6 +256,62 @@ export function LobbyView({
       {isHost && (
         <div className="lobby-settings">
           <div className="setting-group">
+            <label className="tiny" htmlFor="mode">
+              GAME MODE
+            </label>
+            <select
+              id="mode"
+              value={mode}
+              onChange={(e) => {
+                const v = e.target.value as GameMode;
+                setMode(v);
+                applySettings({ mode: v });
+              }}
+            >
+              <option value="classic">CLASSIC DEBATE</option>
+              <option value="undercover">UNDERCOVER WORD PAIR</option>
+            </select>
+          </div>
+          <div className="setting-group">
+            <label className="tiny" htmlFor="language">
+              LANGUAGE PACK
+            </label>
+            <select
+              id="language"
+              value={language}
+              onChange={(e) => {
+                const v = e.target.value as LanguagePack;
+                setLanguage(v);
+                applySettings({ language: v });
+              }}
+            >
+              <option value="english">ENGLISH</option>
+              <option value="hinglish">HINGLISH</option>
+              <option value="banglish">BANGLISH</option>
+            </select>
+          </div>
+          <div className="setting-group">
+            <label className="tiny" htmlFor="roundFormat">
+              ROUND FORMAT
+            </label>
+            <select
+              id="roundFormat"
+              value={roundFormat}
+              onChange={(e) => {
+                const v = e.target.value as RoundFormat;
+                setRoundFormat(v);
+                applySettings({ roundFormat: v });
+              }}
+            >
+              {ROUND_FORMATS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="setting-group">
             <label className="tiny" htmlFor="difficulty">
               AI DIFFICULTY
             </label>
@@ -162,7 +326,7 @@ export function LobbyView({
             >
               <option value="easy">EASY</option>
               <option value="normal">NORMAL</option>
-              <option value="hard">HARD</option>
+              <option value="hard">HARD (MIMICRY)</option>
             </select>
           </div>
           <div className="setting-group">
@@ -204,21 +368,72 @@ export function LobbyView({
               ))}
             </select>
           </div>
-          <div className="setting-group wide-setting">
-            <label className="tiny" htmlFor="customTopic">
-              CUSTOM TOPIC (OPTIONAL)
+
+          <div className="setting-group wide-setting toggles-row">
+            <label className="toggle-chip">
+              <input
+                type="checkbox"
+                checked={rotateRounds}
+                onChange={(e) => {
+                  setRotateRounds(e.target.checked);
+                  applySettings({ rotateRounds: e.target.checked });
+                }}
+              />
+              ROTATE FORMATS
             </label>
-            <input
-              id="customTopic"
-              maxLength={160}
-              placeholder="Or type your own debate prompt..."
-              value={customTopic}
-              onChange={(e) => setCustomTopic(e.target.value)}
-              onBlur={() =>
-                customTopic.trim() && applySettings({ customTopic: customTopic.trim() })
-              }
-            />
+            <label className="toggle-chip">
+              <input
+                type="checkbox"
+                checked={enableMole}
+                onChange={(e) => {
+                  setEnableMole(e.target.checked);
+                  applySettings({ enableMole: e.target.checked });
+                }}
+              />
+              HUMAN MOLE (3+)
+            </label>
+            <label className="toggle-chip">
+              <input
+                type="checkbox"
+                checked={enablePowers}
+                onChange={(e) => {
+                  setEnablePowers(e.target.checked);
+                  applySettings({ enablePowers: e.target.checked });
+                }}
+              />
+              ROLE POWERS
+            </label>
+            <label className="toggle-chip">
+              <input
+                type="checkbox"
+                checked={enableDefense}
+                onChange={(e) => {
+                  setEnableDefense(e.target.checked);
+                  applySettings({ enableDefense: e.target.checked });
+                }}
+              />
+              DEFENSE SPEECHES
+            </label>
           </div>
+
+          {mode === "classic" && (
+            <div className="setting-group wide-setting">
+              <label className="tiny" htmlFor="customTopic">
+                CUSTOM TOPIC (OPTIONAL)
+              </label>
+              <input
+                id="customTopic"
+                maxLength={160}
+                placeholder="Or type your own debate prompt..."
+                value={customTopic}
+                onChange={(e) => setCustomTopic(e.target.value)}
+                onBlur={() =>
+                  customTopic.trim() &&
+                  applySettings({ customTopic: customTopic.trim() })
+                }
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -231,6 +446,13 @@ export function LobbyView({
                 code: room.code,
                 difficulty,
                 aiCount,
+                mode,
+                language,
+                roundFormat,
+                rotateRounds,
+                enableMole,
+                enablePowers,
+                enableDefense,
                 topicCategory,
                 customTopic: customTopic.trim() || undefined,
               })
@@ -259,8 +481,8 @@ export function LobbyView({
         <div>
           <span className="tiny">THE RULES ARE SIMPLE</span>
           <p>
-            Discuss the topic. Detect the contradiction. Vote privately. The AI
-            is never labelled.
+            Discuss, point, whisper, use your secret role power, survive defense
+            speeches, and unmask the undercover intelligence.
           </p>
         </div>
       </div>

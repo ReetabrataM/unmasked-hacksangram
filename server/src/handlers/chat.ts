@@ -17,11 +17,24 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || room.phase !== "discussion") return;
+    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) return;
 
     const player = room.players.find((p) => p.id === session.playerId);
     if (!player || player.eliminated || player.role !== "player") {
       socket.emit("room:error", { message: "Spectators cannot send messages" });
+      return;
+    }
+
+    if (player.mutedUntil && player.mutedUntil > Date.now()) {
+      const secs = Math.ceil((player.mutedUntil - Date.now()) / 1000);
+      socket.emit("room:error", { message: `You are silenced for ${secs}s` });
+      return;
+    }
+
+    if (room.phase === "defense" && room.defenseSpeakerId !== player.id) {
+      socket.emit("room:error", {
+        message: "Only the player on the defense stand can speak right now",
+      });
       return;
     }
 
@@ -39,22 +52,38 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
       text: parsed.data.text,
       at: Date.now(),
       isAI: false,
+      stance: parsed.data.stance,
+      isDefense: room.phase === "defense",
     });
     room.lastActiveAt = Date.now();
     ctx.emitTyping(room.code, player.id, false);
     ctx.emitRoom(room);
 
-    // Choose at most one idle active AI to respond, ~60% of the time or always if addressed
+    if (room.phase === "defense") return;
+
+    // Choose at most one idle active AI to respond
     const activeBots = room.players.filter(
-      (p) => p.isAI && !p.eliminated && !room.aiBusy[p.id],
+      (p) =>
+        p.isAI &&
+        !p.eliminated &&
+        !room.aiBusy[p.id] &&
+        !(p.mutedUntil && p.mutedUntil > Date.now()),
     );
     const matchingBot =
       activeBots.find((b) =>
         parsed.data.text.toLowerCase().includes(b.name.toLowerCase()),
       ) ??
-      activeBots.find((b) =>
-        shouldBotReply(b.name, parsed.data.text, room.difficulty),
-      );
+      activeBots.find((b) => {
+        const pointedAt = Object.values(room.points).filter(
+          (id) => id === b.id,
+        ).length;
+        return shouldBotReply(
+          b.name,
+          parsed.data.text,
+          room.difficulty,
+          pointedAt,
+        );
+      });
 
     if (matchingBot) {
       void ctx.runBotReply(room, matchingBot.id, parsed.data.text);
@@ -67,9 +96,10 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || room.phase !== "discussion") return;
+    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) return;
     const player = room.players.find((p) => p.id === session.playerId);
     if (!player || player.eliminated || player.role !== "player") return;
+    if (player.mutedUntil && player.mutedUntil > Date.now()) return;
     ctx.emitTyping(room.code, player.id, parsed.data.typing);
   });
 
@@ -113,7 +143,6 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
     ctx.emitRoom(room);
   });
 
-  // Side ops execute server-side on the visible transcript without revealing any role.
   socket.on("sideop:memory", (raw, ack) => {
     const parsed = sideOpMemorySchema.safeParse(raw);
     if (!parsed.success) {
@@ -137,9 +166,10 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
       .filter((w) => w.length >= 4);
     const match = [...room.messages]
       .reverse()
-      .find((m) =>
-        m.playerId !== "system" &&
-        words.some((w) => m.text.toLowerCase().includes(w)),
+      .find(
+        (m) =>
+          m.playerId !== "system" &&
+          words.some((w) => m.text.toLowerCase().includes(w)),
       );
     ack(
       match

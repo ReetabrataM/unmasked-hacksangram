@@ -8,6 +8,7 @@ import {
   roomStartSchema,
 } from "@unmasked/shared";
 import {
+  assignSpecialRoles,
   createRoom,
   generateId,
   generateToken,
@@ -17,12 +18,37 @@ import {
   transitionPhase,
   verifyRejoin,
 } from "../game/phases.js";
+import { assignAIObjective } from "../game/objectives.js";
 import { DISCUSSION_DURATION_MS } from "../game/timers.js";
 import { pickAINames, pickAIPersona } from "../ai/provider.js";
-import { pickTopic } from "../topics.js";
+import {
+  pickPromptForFormat,
+  pickTopic,
+  pickWordPair,
+} from "../topics.js";
+import { getDailyChallenge } from "../daily.js";
 import type { ServerContext, TypedSocket } from "./context.js";
 
 const MAX_ROOM_PLAYERS = 8;
+
+function applySettingsToRoom(
+  room: ReturnType<ServerContext["store"]["get"]>,
+  data: Record<string, unknown>,
+) {
+  if (!room) return;
+  if (data.difficulty) room.difficulty = data.difficulty as typeof room.difficulty;
+  if (data.aiCount) room.aiCount = data.aiCount as 1 | 2;
+  if (data.mode) room.mode = data.mode as typeof room.mode;
+  if (data.language) room.language = data.language as typeof room.language;
+  if (data.roundFormat) room.roundFormat = data.roundFormat as typeof room.roundFormat;
+  if (typeof data.rotateRounds === "boolean") room.rotateRounds = data.rotateRounds;
+  if (typeof data.enableMole === "boolean") room.enableMole = data.enableMole;
+  if (typeof data.enablePowers === "boolean") room.enablePowers = data.enablePowers;
+  if (typeof data.enableDefense === "boolean") room.enableDefense = data.enableDefense;
+  if (typeof data.isDailyChallenge === "boolean") {
+    room.isDailyChallenge = data.isDailyChallenge;
+  }
+}
 
 export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): void {
   socket.on("room:create", (raw, ack) => {
@@ -69,6 +95,9 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       connected: true,
       eliminated: false,
       role: isLateJoin ? "spectator" : "player",
+      specialRole: "none",
+      powerUsed: false,
+      whisperBudget: 2,
       token,
     });
     room.scores[playerId] = room.scores[playerId] ?? 0;
@@ -124,13 +153,17 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     const room = ctx.store.get(parsed.data.code);
     if (!room || room.phase !== "lobby" || room.hostId !== session.playerId) return;
 
-    if (parsed.data.difficulty) room.difficulty = parsed.data.difficulty;
-    if (parsed.data.aiCount) room.aiCount = parsed.data.aiCount;
-    if (parsed.data.topicCategory !== undefined || parsed.data.customTopic !== undefined) {
+    applySettingsToRoom(room, parsed.data);
+    if (
+      parsed.data.topicCategory !== undefined ||
+      parsed.data.customTopic !== undefined ||
+      parsed.data.language !== undefined
+    ) {
       const next = pickTopic(
         parsed.data.topicCategory ?? room.topicCategory,
         [],
         parsed.data.customTopic,
+        room.language,
       );
       room.topic = next.topic;
       room.topicCategory = next.category;
@@ -147,36 +180,87 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     const room = ctx.store.get(parsed.data.code);
     if (!room || room.phase !== "lobby" || room.hostId !== session.playerId) return;
 
-    if (parsed.data.difficulty) room.difficulty = parsed.data.difficulty;
-    if (parsed.data.aiCount) room.aiCount = parsed.data.aiCount;
-    if (parsed.data.topicCategory || parsed.data.customTopic) {
-      const picked = pickTopic(
-        parsed.data.topicCategory ?? room.topicCategory,
-        room.usedTopics,
-        parsed.data.customTopic,
-      );
-      room.topic = picked.topic;
-      room.topicCategory = picked.category;
-      if (!room.usedTopics.includes(picked.topic)) room.usedTopics.push(picked.topic);
+    applySettingsToRoom(room, parsed.data);
+
+    // Daily Challenge locks topic, word pair, persona, language, difficulty, format
+    let forcedPersona = undefined as ReturnType<typeof pickAIPersona> | undefined;
+    if (room.isDailyChallenge) {
+      const daily = getDailyChallenge();
+      room.dailyDate = daily.date;
+      room.topic = daily.topic;
+      room.topicCategory = daily.topicCategory;
+      room.language = daily.language;
+      room.difficulty = daily.difficulty;
+      room.roundFormat = daily.roundFormat;
+      room.caseIntro = daily.caseIntro;
+      room.humanWord = daily.wordPair.humanWord;
+      room.aiWord = daily.wordPair.aiWord;
+      room.mode = "undercover";
+      forcedPersona = daily.persona;
+    } else {
+      if (parsed.data.topicCategory || parsed.data.customTopic || parsed.data.language) {
+        const picked = pickTopic(
+          parsed.data.topicCategory ?? room.topicCategory,
+          room.usedTopics,
+          parsed.data.customTopic,
+          room.language,
+        );
+        room.topic = picked.topic;
+        room.topicCategory = picked.category;
+        if (!room.usedTopics.includes(picked.topic)) room.usedTopics.push(picked.topic);
+      }
+
+      if (room.mode === "undercover") {
+        const pair = pickWordPair(room.language);
+        room.humanWord = pair.humanWord;
+        room.aiWord = pair.aiWord;
+        room.topic = `Describe your secret word without saying it aloud! (${pair.category.toUpperCase()})`;
+        room.topicCategory = pair.category;
+      } else {
+        room.humanWord = undefined;
+        room.aiWord = undefined;
+      }
+
+      const formatPrompt = pickPromptForFormat(room.roundFormat, room.topic);
+      room.topic = formatPrompt.topic;
+      room.storyStarter = formatPrompt.storyStarter;
     }
 
-    const humanCount = room.players.filter((p) => !p.isAI).length;
-    const effectiveAiCount = room.aiCount === 2 && humanCount >= 3 ? 2 : 1;
+    const humans = room.players.filter((p) => !p.isAI);
+    const effectiveAiCount = room.aiCount === 2 && humans.length >= 3 ? 2 : 1;
     room.aiCount = effectiveAiCount;
+
+    // Pick a style mimic target for hard difficulty
+    room.mimicTargetId =
+      humans.length > 0
+        ? humans[Math.floor(Math.random() * humans.length)].id
+        : null;
+
+    assignSpecialRoles(room);
 
     const aiNames = pickAINames(
       effectiveAiCount,
       room.players.map((p) => p.name),
     );
     room.aiIds = [];
+    room.aiObjectives = [];
+    room.aiTimeline = [];
+    room.points = {};
+    room.pointCooldowns = {};
+    room.defenseQueue = [];
+    room.defenseSpeakerId = null;
+    room.whispers = [];
+
     for (const name of aiNames) {
       const aiId = generateId("p_");
       room.aiIds.push(aiId);
       room.aiSuspicion[aiId] = 0;
       room.aiStrategy[aiId] = "build_trust";
-      room.aiPersona[aiId] = pickAIPersona();
+      room.aiPersona[aiId] = forcedPersona ?? pickAIPersona();
       room.aiBusy[aiId] = false;
       room.scores[aiId] = room.scores[aiId] ?? 0;
+      const obj = assignAIObjective(room, aiId, name);
+      room.aiObjectives.push(obj);
       const insertAt = Math.floor(Math.random() * (room.players.length + 1));
       room.players.splice(insertAt, 0, {
         id: aiId,
@@ -186,6 +270,9 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
         connected: true,
         eliminated: false,
         role: "player",
+        specialRole: "none",
+        powerUsed: false,
+        whisperBudget: 2,
       });
     }
 
@@ -194,18 +281,19 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     ctx.timers.schedulePhase(room.code, DISCUSSION_DURATION_MS, () => {
       const live = ctx.store.get(room.code);
       if (live && live.phase === "discussion") {
-        ctx.advanceToVoting(live);
+        ctx.startDefenseOrVoting(live);
       }
     });
     ctx.emitRoom(room);
 
-    // Trigger opening message from first AI using normal human-like delay & typing signal
+    // Opening message from first AI (unless its secret objective is stay_quiet_early)
     const openingBotId = room.aiIds[0];
-    if (openingBotId) {
+    const openingObj = room.aiObjectives.find((o) => o.botId === openingBotId);
+    if (openingBotId && openingObj?.type !== "stay_quiet_early") {
       void ctx.runBotReply(
         room,
         openingBotId,
-        `Open the discussion about "${room.topic}" with a short, casual opinion.`,
+        `Open the discussion for format "${room.roundFormat}" with a short, natural take.`,
       );
     }
   });
@@ -231,7 +319,6 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
 
     const room = ctx.store.get(session.code);
     if (!room) return;
-    // Ignore stale socket disconnects if player already rejoined on a newer socket
     if (ctx.socketByPlayer.get(session.playerId) !== socket.id) return;
     ctx.socketByPlayer.delete(session.playerId);
 

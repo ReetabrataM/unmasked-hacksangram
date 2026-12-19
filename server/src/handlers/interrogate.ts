@@ -35,7 +35,6 @@ export function registerInterrogateHandlers(
     };
     room.interrogations.push(interrogation);
 
-    // Post the question publicly so everyone knows who was questioned (role-neutral)
     room.messages.push({
       id: generateId("m_"),
       playerId: from.id,
@@ -47,32 +46,37 @@ export function registerInterrogateHandlers(
     room.lastActiveAt = now;
     ctx.emitRoom(room);
 
-    // Neutral 30s timeout line identical for humans and AI
-    ctx.timers.scheduleInterrogation(interrogation.id, INTERROGATION_TIMEOUT_MS, () => {
-      const live = ctx.store.get(room.code);
-      if (!live || live.phase !== "discussion") return;
-      const q = live.interrogations.find((x) => x.id === interrogation.id);
-      if (!q || q.answered) return;
-      q.answered = true;
-      live.messages.push({
-        id: generateId("m_"),
-        playerId: target.id,
-        name: target.name,
-        text: "[no answer]",
-        at: Date.now(),
-      });
-      live.lastActiveAt = Date.now();
-      ctx.emitRoom(live);
-    });
+    ctx.timers.scheduleInterrogation(
+      interrogation.id,
+      INTERROGATION_TIMEOUT_MS,
+      () => {
+        const live = ctx.store.get(room.code);
+        if (!live || live.phase !== "discussion") return;
+        const q = live.interrogations.find((x) => x.id === interrogation.id);
+        if (!q || q.answered) return;
+        q.answered = true;
+        live.messages.push({
+          id: generateId("m_"),
+          playerId: target.id,
+          name: target.name,
+          text: "[no answer]",
+          at: Date.now(),
+        });
+        live.lastActiveAt = Date.now();
+        ctx.emitRoom(live);
+      },
+    );
 
     if (target.isAI) {
       void ctx.runBotReply(
         room,
         target.id,
         `${from.name} directly asks you: ${parsed.data.text}`,
-        () => {
-          interrogation.answered = true;
-          ctx.timers.clearInterrogation(interrogation.id);
+        {
+          onPosted: () => {
+            interrogation.answered = true;
+            ctx.timers.clearInterrogation(interrogation.id);
+          },
         },
       );
     } else {

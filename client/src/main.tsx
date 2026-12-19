@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Interrogation, PublicRoom } from "@unmasked/shared";
+import type {
+  Interrogation,
+  PowerResult,
+  PublicRoom,
+  Whisper,
+} from "@unmasked/shared";
 import { clearSession, loadSession, saveSession, socket } from "./socket";
 import { Shell } from "./components/Shell";
 import { HomeView } from "./views/Home";
 import { AuthView } from "./views/Auth";
 import { LobbyView } from "./views/Lobby";
 import { GameView } from "./views/Game";
+import { playPower, playWhisper } from "./utils/sound";
 import "./styles.css";
 
 function App() {
@@ -19,7 +25,11 @@ function App() {
   const [room, setRoom] = useState<PublicRoom | null>(null);
   const [error, setError] = useState("");
   const [typingIds, setTypingIds] = useState<string[]>([]);
-  const [incomingPrompt, setIncomingPrompt] = useState<Interrogation | null>(null);
+  const [incomingPrompt, setIncomingPrompt] = useState<Interrogation | null>(
+    null,
+  );
+  const [powerResult, setPowerResult] = useState<PowerResult | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     const urlCode = new URLSearchParams(window.location.search).get("room");
@@ -53,6 +63,9 @@ function App() {
       setRoom(r);
       setError("");
       setView(r.phase === "lobby" ? "lobby" : "game");
+      if (r.phase === "lobby") {
+        setPowerResult(null);
+      }
       if (r.phase !== "discussion") {
         setTypingIds([]);
         setIncomingPrompt(null);
@@ -76,6 +89,17 @@ function App() {
       setIncomingPrompt(prompt);
     };
 
+    const onWhisper = (w: Whisper) => {
+      playWhisper();
+      setToast(`Whisper from ${w.fromName}`);
+      window.setTimeout(() => setToast(null), 2600);
+    };
+
+    const onPowerResult = (res: PowerResult) => {
+      playPower();
+      setPowerResult(res);
+    };
+
     const onError = ({ message }: { message: string }) => {
       setError(message);
     };
@@ -85,6 +109,8 @@ function App() {
     socket.on("room:state", onState);
     socket.on("player:typing", onTyping);
     socket.on("interrogate:prompt", onPrompt);
+    socket.on("whisper:incoming", onWhisper);
+    socket.on("power:result", onPowerResult);
     socket.on("room:error", onError);
 
     if (socket.connected) attemptRejoin();
@@ -95,6 +121,8 @@ function App() {
       socket.off("room:state", onState);
       socket.off("player:typing", onTyping);
       socket.off("interrogate:prompt", onPrompt);
+      socket.off("whisper:incoming", onWhisper);
+      socket.off("power:result", onPowerResult);
       socket.off("room:error", onError);
     };
   }, []);
@@ -168,6 +196,7 @@ function App() {
     setRoomCode("");
     setTypingIds([]);
     setIncomingPrompt(null);
+    setPowerResult(null);
     setView("home");
   };
 
@@ -176,6 +205,7 @@ function App() {
 
   return (
     <Shell connected={connected}>
+      {toast && <div className="floating-toast">{toast}</div>}
       {view === "home" && <HomeView onEnter={() => setView("auth")} />}
       {view === "auth" && (
         <AuthView
@@ -210,6 +240,8 @@ function App() {
           typingIds={typingIds}
           incomingPrompt={incomingPrompt}
           onClearPrompt={() => setIncomingPrompt(null)}
+          powerResult={powerResult}
+          onClearPowerResult={() => setPowerResult(null)}
           error={error}
         />
       )}

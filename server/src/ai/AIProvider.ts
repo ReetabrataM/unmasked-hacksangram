@@ -1,8 +1,27 @@
-import type { AIPersona, AIStrategy, Difficulty } from "@unmasked/shared";
+import type {
+  AIObjective,
+  AIPersona,
+  AIStrategy,
+  Difficulty,
+  GameMode,
+  LanguagePack,
+  RoundFormat,
+} from "@unmasked/shared";
 
 export type ReplyContext = {
   name: string;
   topic: string;
+  mode: GameMode;
+  secretWord?: string;
+  language: LanguagePack;
+  roundFormat: RoundFormat;
+  objective?: AIObjective;
+  pointedAtMe: number;
+  pointedSummary: string;
+  isDefense?: boolean;
+  isWhisperReply?: boolean;
+  whisperFromName?: string;
+  mimicSamples: string[];
   transcript: string;
   latestMessage: string;
   recentHumanMessages: string[];
@@ -18,6 +37,8 @@ export type AIReply = {
   reply: string;
   strategy: AIStrategy;
   suspicion: number;
+  whisperTo?: string;
+  whisperText?: string;
 };
 
 export interface AIProvider {
@@ -42,7 +63,9 @@ export class ProviderChain implements AIProvider {
             suspicion: Math.max(0, Math.min(100, Math.round(result.suspicion))),
           };
         }
-        lastError = new Error(`${provider.name} returned duplicate or empty reply`);
+        lastError = new Error(
+          `${provider.name} returned duplicate or empty reply`,
+        );
       } catch (error) {
         lastError = error;
         console.error(`[ai:${provider.name}] failed:`, error);
@@ -86,7 +109,10 @@ export function jaccardSimilarity(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
-export function isTooSimilar(candidate: string, recentAIMessages: string[]): boolean {
+export function isTooSimilar(
+  candidate: string,
+  recentAIMessages: string[],
+): boolean {
   const norm = normalizeText(candidate);
   if (!norm) return true;
   const lastFive = recentAIMessages.slice(-5);
@@ -96,9 +122,6 @@ export function isTooSimilar(candidate: string, recentAIMessages: string[]): boo
   });
 }
 
-/**
- * Human-like typing delay between 1.5s and 6s, scaled by reply length + jitter.
- */
 export function computeReplyDelayMs(replyText: string): number {
   const base = 1500;
   const perChar = Math.min(3200, replyText.length * 22);
@@ -106,18 +129,16 @@ export function computeReplyDelayMs(replyText: string): number {
   return Math.min(6000, Math.max(1500, base + perChar + jitter));
 }
 
-/**
- * Decide whether the AI responds to a human message:
- * always if addressed by name, otherwise ~60% (tuned by difficulty).
- */
 export function shouldBotReply(
   botName: string,
   latestText: string,
   difficulty: Difficulty,
+  pointedAtMe = 0,
 ): boolean {
   const lowerText = latestText.toLowerCase();
   const lowerName = botName.toLowerCase();
   if (lowerName && lowerText.includes(lowerName)) return true;
+  if (pointedAtMe > 0 && Math.random() < 0.85) return true;
   const threshold =
     difficulty === "easy" ? 0.78 : difficulty === "hard" ? 0.55 : 0.6;
   return Math.random() < threshold;

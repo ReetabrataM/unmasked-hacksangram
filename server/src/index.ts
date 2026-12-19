@@ -19,6 +19,8 @@ import { registerRoomHandlers } from "./handlers/room.js";
 import { registerChatHandlers } from "./handlers/chat.js";
 import { registerVoteHandlers } from "./handlers/vote.js";
 import { registerInterrogateHandlers } from "./handlers/interrogate.js";
+import { registerSocialHandlers } from "./handlers/social.js";
+import { getDailyChallenge, getDailyLeaderboard } from "./daily.js";
 
 const isProd = process.env.NODE_ENV === "production";
 const allowedOrigin = process.env.CLIENT_ORIGIN?.trim();
@@ -47,8 +49,13 @@ function getLanIPv4(): string | null {
   return null;
 }
 
-app.get("/network", (_, res) =>
-  res.json({ lanHost: getLanIPv4() }),
+app.get("/network", (_, res) => res.json({ lanHost: getLanIPv4() }));
+
+app.get("/daily", (_, res) =>
+  res.json({
+    challenge: getDailyChallenge(),
+    leaderboard: getDailyLeaderboard(),
+  }),
 );
 
 const http = createServer(app);
@@ -63,9 +70,9 @@ io.on("connection", (socket) => {
   registerChatHandlers(ctx, socket);
   registerVoteHandlers(ctx, socket);
   registerInterrogateHandlers(ctx, socket);
+  registerSocialHandlers(ctx, socket);
 });
 
-// Sweep inactive rooms whose human players have all been disconnected for 30 minutes
 setInterval(() => {
   const removed = store.sweepInactive(ROOM_IDLE_TTL_MS);
   for (const code of removed) {
