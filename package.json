@@ -1,0 +1,7 @@
+{
+  "name": "unmasked",
+  "private": true,
+  "workspaces": ["client", "server", "shared"],
+  "scripts": {"dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"", "dev:client": "npm --workspace client run dev", "dev:server": "npm --workspace server run dev", "build": "npm run build --workspaces", "start": "npm --workspace server run start"},
+  "devDependencies": {"concurrently": "^9.1.2"}
+}
