@@ -1,0 +1,72 @@
+import type {
+  Difficulty,
+  Interrogation,
+  PublicRoom,
+  RoomAck,
+} from "./types.js";
+
+export type RoomCreatePayload = { name: string };
+export type RoomJoinPayload = { code: string; name: string };
+export type RoomRejoinPayload = { code: string; playerId: string; token: string };
+export type RoomReadyPayload = { code: string };
+export type RoomStartPayload = {
+  code: string;
+  difficulty?: Difficulty;
+  aiCount?: 1 | 2;
+  topicCategory?: string;
+  customTopic?: string;
+};
+export type RoomSettingsPayload = {
+  code: string;
+  difficulty?: Difficulty;
+  aiCount?: 1 | 2;
+  topicCategory?: string;
+  customTopic?: string;
+};
+export type RoomRematchPayload = { code: string };
+export type ChatSendPayload = { code: string; text: string };
+export type TypingPayload = { code: string; typing: boolean };
+export type InterrogatePayload = { code: string; targetId: string; text: string };
+export type InterrogateAnswerPayload = {
+  code: string;
+  interrogationId: string;
+  text: string;
+};
+export type BeginVotePayload = { code: string };
+export type VotePayload = { code: string; targetId: string };
+export type BoardPinPayload = { code: string; messageId: string };
+export type BoardReactPayload = { code: string; messageId: string; emoji: string };
+export type SideOpMemoryPayload = { code: string; answer: string };
+
+export interface ClientToServerEvents {
+  "room:create": (payload: RoomCreatePayload, ack: (res: RoomAck) => void) => void;
+  "room:join": (payload: RoomJoinPayload, ack: (res: RoomAck) => void) => void;
+  "room:rejoin": (payload: RoomRejoinPayload, ack: (res: RoomAck) => void) => void;
+  "room:ready": (payload: RoomReadyPayload) => void;
+  "room:settings": (payload: RoomSettingsPayload) => void;
+  "room:start": (payload: RoomStartPayload) => void;
+  "room:rematch": (payload: RoomRematchPayload) => void;
+  "chat:send": (payload: ChatSendPayload) => void;
+  "player:typing": (payload: TypingPayload) => void;
+  "game:interrogate": (payload: InterrogatePayload) => void;
+  "game:interrogateAnswer": (payload: InterrogateAnswerPayload) => void;
+  "game:beginVote": (payload: BeginVotePayload) => void;
+  "game:vote": (payload: VotePayload) => void;
+  "board:pin": (payload: BoardPinPayload) => void;
+  "board:react": (payload: BoardReactPayload) => void;
+  "sideop:memory": (
+    payload: SideOpMemoryPayload,
+    ack: (res: { ok: boolean; message: string }) => void,
+  ) => void;
+  "sideop:contradiction": (
+    payload: { code: string },
+    ack: (res: { ok: boolean; message: string }) => void,
+  ) => void;
+}
+
+export interface ServerToClientEvents {
+  "room:state": (room: PublicRoom) => void;
+  "player:typing": (payload: { playerId: string; typing: boolean }) => void;
+  "interrogate:prompt": (interrogation: Interrogation) => void;
+  "room:error": (payload: { message: string }) => void;
+}

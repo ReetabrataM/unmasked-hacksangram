@@ -1,4 +1,5 @@
 node_modules/
+shared/dist/
 client/dist/
 server/dist/
 .env
