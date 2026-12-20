@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build"
+    "build": "cd .. && npm --workspace shared run build && cd client && tsc -b && vite build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
