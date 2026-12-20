@@ -58,6 +58,21 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       return;
     }
     const { room, host, token } = createRoom(parsed.data.name);
+    // Keep the undercover identity in the lobby roster from the moment the room opens.
+    // The public projection still hides `isAI` until reveal.
+    const lobbyAIName = pickAINames(1, [host.name])[0];
+    room.players.push({
+      id: generateId("p_"),
+      name: lobbyAIName,
+      isAI: true,
+      ready: true,
+      connected: true,
+      eliminated: false,
+      role: "player",
+      specialRole: "none",
+      powerUsed: false,
+      whisperBudget: 2,
+    });
     ctx.store.set(room.code, room);
     ctx.bindSocket(socket, room.code, host.id);
     ack({ code: room.code, playerId: host.id, token });
@@ -226,6 +241,7 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       room.storyStarter = formatPrompt.storyStarter;
     }
 
+    const lobbyAIPlayers = room.players.filter((p) => p.isAI);
     const humans = room.players.filter((p) => !p.isAI);
     const effectiveAiCount = room.aiCount === 2 && humans.length >= 3 ? 2 : 1;
     room.aiCount = effectiveAiCount;
@@ -238,10 +254,14 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
 
     assignSpecialRoles(room);
 
-    const aiNames = pickAINames(
-      effectiveAiCount,
-      room.players.map((p) => p.name),
-    );
+    const aiNames = [
+      ...lobbyAIPlayers.slice(0, effectiveAiCount).map((p) => p.name),
+      ...pickAINames(
+        Math.max(0, effectiveAiCount - lobbyAIPlayers.length),
+        room.players.map((p) => p.name),
+      ),
+    ];
+    room.players = humans;
     room.aiIds = [];
     room.aiObjectives = [];
     room.aiTimeline = [];
