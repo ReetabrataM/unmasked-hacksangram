@@ -506,14 +506,11 @@ export class ServerContext {
       room.defenseQueue = [];
       room.defenseSpeakerId = null;
 
-      transitionPhase(room, "unmasking", UNMASKING_DURATION_MS);
-      this.timers.schedulePhase(room.code, UNMASKING_DURATION_MS, () => {
-        const live = this.store.get(room.code);
-        if (live && live.phase === "unmasking") {
-          this.startRoam(live);
-        }
-      });
-      this.emitRoom(room);
+      // A continuing round must return to gameplay immediately. The old
+      // unmasking cutscene held the room in a 7-second dead state after an AI
+      // was voted out, making every client appear frozen until its timer hit 0.
+      // startRoam also clears the old phase timer and resets the roam timer.
+      this.startRoam(room);
       return;
     }
 
