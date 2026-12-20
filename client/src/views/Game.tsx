@@ -34,16 +34,17 @@ import {
 } from "../utils/sound";
 import { BADGE_DEFS, recordMatchStats, type BadgeId } from "../utils/badges";
 
+// Cool "signal" palette shared by lobby seats, roster, chat bubbles and vote cards.
 const colors = [
-  "#ff4e5c",
-  "#54c7ff",
-  "#ad86ff",
-  "#f5b64c",
-  "#51d5a4",
-  "#ff8f58",
-  "#f472b6",
-  "#a3e635",
-  "#38bdf8",
+  "#8ea6ff",
+  "#5cc8ff",
+  "#b39dff",
+  "#6c8cff",
+  "#77d9ff",
+  "#a78bfa",
+  "#7c9bff",
+  "#5ad1f0",
+  "#c4b5fd",
 ];
 
 const REACTION_EMOJIS = ["👀", "🤔", "⚠️", "🧠"] as const;
@@ -936,7 +937,7 @@ export function GameView({
           <img
             className={`mask ${room.phase === "reveal" ? "mask-glitch" : ""}`}
             src="/assets/ai-mask.png"
-            alt="Stylized red digital mask silhouette"
+            alt="Stylized digital mask silhouette"
           />
           <h3>
             {room.phase === "reveal"

@@ -38,37 +38,37 @@ export function ResultCardModal({
     // Background
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#090b12");
-    bg.addColorStop(0.55, "#150e17");
+    bg.addColorStop(0.55, "#121631");
     bg.addColorStop(1, "#07080d");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
     // Subtle border & glow
-    ctx.strokeStyle = "rgba(255,89,102,0.55)";
+    ctx.strokeStyle = "rgba(108,140,255,0.55)";
     ctx.lineWidth = 4;
     ctx.strokeRect(24, 24, W - 48, H - 48);
 
     // Brand
-    ctx.fillStyle = "#ff5966";
+    ctx.fillStyle = "#8ea6ff";
     ctx.font = "700 24px monospace";
     ctx.fillText(`◈ UNMASKED  //  ${room.caseIntro.caseNumber}`, 64, 84);
 
     // Verdict
-    ctx.fillStyle = room.outcome?.humansWin ? "#51d5a4" : "#ff4e5c";
+    ctx.fillStyle = room.outcome?.humansWin ? "#8fe3ff" : "#c4b5fd";
     ctx.font = "800 58px sans-serif";
     ctx.fillText(verdict, 64, 162);
 
     // Topic
-    ctx.fillStyle = "#f2f1f5";
+    ctx.fillStyle = "#f2f4fc";
     ctx.font = "600 24px sans-serif";
     ctx.fillText(`CASE: ${room.topic.slice(0, 62)}`, 64, 218);
 
     // AI revealed
-    ctx.fillStyle = "#9b98ab";
+    ctx.fillStyle = "#9aa3c2";
     ctx.font = "600 20px monospace";
     ctx.fillText(`UNDERCOVER AI: ${aiNames || "UNKNOWN"}`, 64, 268);
     if (room.wordPair) {
-      ctx.fillStyle = "#52f2e4";
+      ctx.fillStyle = "#77d9ff";
       ctx.fillText(
         `WORD PAIR: ${room.wordPair.humanWord} vs ${room.wordPair.aiWord}`,
         64,
@@ -80,17 +80,17 @@ export function ResultCardModal({
     if (bestCall) {
       ctx.fillStyle = "rgba(255,255,255,0.06)";
       ctx.fillRect(64, 340, 590, 128);
-      ctx.strokeStyle = "rgba(245,182,76,0.6)";
+      ctx.strokeStyle = "rgba(155,130,255,0.6)";
       ctx.lineWidth = 2;
       ctx.strokeRect(64, 340, 590, 128);
-      ctx.fillStyle = "#f5b64c";
+      ctx.fillStyle = "#c4b5fd";
       ctx.font = "700 16px monospace";
       ctx.fillText(
         `PEAK SUSPICION MOMENT · ${bestCall.suspicion}% · ${bestCall.strategy.toUpperCase()}`,
         84,
         376,
       );
-      ctx.fillStyle = "#f6f3ec";
+      ctx.fillStyle = "#eef1ff";
       ctx.font = "400 20px sans-serif";
       const excerpt = `"${bestCall.excerpt.slice(0, 68)}"`;
       ctx.fillText(excerpt, 84, 418);
@@ -106,14 +106,14 @@ export function ResultCardModal({
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.lineWidth = 1;
     ctx.strokeRect(gx, gy, gw, gh);
-    ctx.fillStyle = "#9b98ab";
+    ctx.fillStyle = "#9aa3c2";
     ctx.font = "600 13px monospace";
     ctx.fillText("SUSPICION CURVE", gx + 14, gy + 24);
 
     const timeline = room.aiTimeline ?? [];
     if (timeline.length > 0) {
       ctx.beginPath();
-      ctx.strokeStyle = "#ff5966";
+      ctx.strokeStyle = "#8ea6ff";
       ctx.lineWidth = 3;
       timeline.forEach((t, i) => {
         const px =
@@ -128,7 +128,7 @@ export function ResultCardModal({
     }
 
     // Footer
-    ctx.fillStyle = "#7a7888";
+    ctx.fillStyle = "#8f97b8";
     ctx.font = "600 18px monospace";
     ctx.fillText(
       `ROOM ${room.code}  ·  ${room.players.length} PLAYERS  ·  ${room.messages.length} STATEMENTS`,

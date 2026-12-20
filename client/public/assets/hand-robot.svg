@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 400" fill="none">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0.22" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.16" stop-color="#e4edf9"/>
+      <stop offset="0.4" stop-color="#aebdd3"/>
+      <stop offset="0.62" stop-color="#62718a"/>
+      <stop offset="0.82" stop-color="#2c3448"/>
+      <stop offset="1" stop-color="#8696b0"/>
+    </linearGradient>
+    <linearGradient id="chromeSoft" x1="0" y1="0" x2="0.18" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.28" stop-color="#cdd9ea"/>
+      <stop offset="0.68" stop-color="#7c8ca6"/>
+      <stop offset="1" stop-color="#39435a"/>
+    </linearGradient>
+    <linearGradient id="darkPlate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b354c"/>
+      <stop offset="1" stop-color="#0a0e19"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c8f4ff"/>
+      <stop offset="1" stop-color="#6d8cff"/>
+    </linearGradient>
+    <filter id="rdrop" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="22" stdDeviation="16" flood-color="#071022" flood-opacity="0.3"/>
+    </filter>
+    <filter id="rglow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <g id="finger">
+      <!-- proximal segment -->
+      <rect x="0" y="-22" width="86" height="44" rx="16" fill="url(#chrome)"/>
+      <rect x="11" y="-13" width="56" height="7" rx="3.5" fill="#ffffff" opacity="0.5"/>
+      <path d="M 18 14 L 60 14" stroke="#101827" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+      <!-- knuckle joint -->
+      <circle cx="90" cy="0" r="20" fill="url(#darkPlate)" stroke="#b9c9de" stroke-width="2"/>
+      <circle cx="90" cy="0" r="9" fill="#0c1422" stroke="#86ddff" stroke-width="2"/>
+      <!-- middle segment -->
+      <rect x="104" y="-18" width="70" height="36" rx="14" fill="url(#chromeSoft)"/>
+      <path d="M 114 -9 L 160 -9" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+      <path d="M 114 9 L 148 9" stroke="#101827" stroke-width="2" stroke-linecap="round" opacity="0.35"/>
+      <!-- second joint -->
+      <circle cx="176" cy="0" r="16" fill="url(#darkPlate)" stroke="#b9c9de" stroke-width="2"/>
+      <circle cx="176" cy="0" r="7" fill="#0c1422" stroke="#86ddff" stroke-width="1.8"/>
+      <!-- fingertip segment -->
+      <path d="M 188 -15 L 232 -13 C 247 -12 256 -5 256 4 C 256 15 246 22 230 22 L 188 15 Z" fill="url(#chrome)"/>
+      <path d="M 197 -8 L 230 -7" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+      <path d="M 232 5 L 204 13" stroke="#172033" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+      <circle cx="240" cy="4" r="3" fill="#8fe4ff"/>
+    </g>
+  </defs>
+
+  <g transform="translate(560 0) scale(-1 1)">
+    <g filter="url(#rdrop)">
+      <!-- forearm casing -->
+      <path d="M -30 236 C 30 234 86 224 134 206 L 168 318 C 120 340 54 356 -30 364 Z" fill="url(#chrome)"/>
+      <path d="M 2 252 C 34 250 68 244 100 234 L 112 274 C 78 286 42 294 8 298 Z" fill="url(#darkPlate)"/>
+      <path d="M -30 244 C 24 243 76 232 124 214" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+      <path d="M -30 352 C 40 346 92 334 142 314" stroke="#0d1422" stroke-width="4" stroke-linecap="round" opacity="0.4"/>
+      <path d="M 58 224 C 66 260 74 292 80 324" stroke="#182033" stroke-width="6" opacity="0.65"/>
+      <path d="M 62 224 C 70 260 78 292 84 324" stroke="#e6f0fb" stroke-width="1.6" opacity="0.6"/>
+      <g filter="url(#rglow)">
+        <circle cx="34" cy="274" r="3.6" fill="url(#glow)"/>
+        <circle cx="48" cy="272" r="2.4" fill="url(#glow)"/>
+        <circle cx="20" cy="276" r="2.4" fill="url(#glow)"/>
+      </g>
+
+      <!-- fingers (drawn behind palm plate) -->
+      <use href="#finger" transform="translate(232 300) rotate(28) scale(0.68)"/>
+      <use href="#finger" transform="translate(314 270) rotate(24) scale(0.7)"/>
+      <use href="#finger" transform="translate(340 234) rotate(9) scale(0.82)"/>
+      <use href="#finger" transform="translate(350 192) rotate(-3) scale(0.84)"/>
+      <use href="#finger" transform="translate(342 152) rotate(-13) scale(0.82)"/>
+
+      <!-- palm armour plate -->
+      <path d="M 164 214 C 190 182 242 162 310 154 C 350 150 384 160 398 186 C 414 220 400 274 368 302 C 338 328 278 328 230 316 C 194 306 172 280 160 248 Z" fill="url(#chrome)"/>
+      <path d="M 176 206 C 204 174 252 158 312 151" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+      <path d="M 184 298 C 232 318 304 324 350 302" stroke="#0c1322" stroke-width="5" stroke-linecap="round" opacity="0.35"/>
+
+      <!-- inset dark panel -->
+      <path d="M 206 226 C 236 198 288 184 346 182 L 374 200 L 362 270 L 320 294 L 244 290 Z" fill="url(#darkPlate)" opacity="0.94"/>
+      <path d="M 222 230 C 250 208 292 196 340 194 L 358 206 L 348 260 L 314 280 L 252 276 Z" stroke="#7fdcff" stroke-width="1.6" stroke-opacity="0.55"/>
+      <path d="M 246 262 L 262 248 L 292 250" stroke="#7fdcff" stroke-width="1.4" stroke-opacity="0.5" stroke-linecap="round"/>
+      <g filter="url(#rglow)">
+        <circle cx="298" cy="238" r="13" fill="#0c1527" stroke="#8fe3ff" stroke-width="2"/>
+        <circle cx="298" cy="238" r="5" fill="#c4f3ff"/>
+      </g>
+      <circle cx="210" cy="256" r="4.5" fill="#101827" stroke="#c6d4e8" stroke-width="1.4"/>
+      <circle cx="372" cy="214" r="4.5" fill="#101827" stroke="#c6d4e8" stroke-width="1.4"/>
+      <circle cx="356" cy="288" r="4.5" fill="#101827" stroke="#c6d4e8" stroke-width="1.4"/>
+
+      <!-- wrist joint -->
+      <circle cx="158" cy="260" r="36" fill="url(#darkPlate)" stroke="#b3c3d9" stroke-width="2"/>
+      <circle cx="158" cy="260" r="25" fill="url(#chromeSoft)"/>
+      <circle cx="158" cy="260" r="11" fill="#0b1220" stroke="#8fdcff" stroke-width="2"/>
+    </g>
+  </g>
+</svg>

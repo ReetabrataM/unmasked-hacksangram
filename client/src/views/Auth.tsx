@@ -54,19 +54,19 @@ export function AuthView({
           {invited ? (
             <>
               <button type="submit" className="primary">
-                JOIN ROOM {roomCode} <ArrowRight size={16} />
+                Join room {roomCode} <ArrowRight size={16} />
               </button>
               <button type="button" className="outline" onClick={onCreate}>
-                CREATE NEW
+                Create new
               </button>
             </>
           ) : (
             <>
               <button type="button" className="primary" onClick={onCreate}>
-                CREATE PRIVATE ROOM <ArrowRight size={16} />
+                Create private room <ArrowRight size={16} />
               </button>
               <button type="button" className="outline" onClick={onJoin}>
-                JOIN ROOM
+                Join room
               </button>
             </>
           )}
@@ -79,13 +79,13 @@ export function AuthView({
             onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
           />
           <button type="button" className="outline" onClick={onJoin}>
-            JOIN <ArrowRight size={14} />
+            Join <ArrowRight size={14} />
           </button>
         </div>
       </form>
       {error && <div className="error">{error}</div>}
       <button className="back" onClick={onBack}>
-        <ChevronLeft size={14} /> BACK
+        <ChevronLeft size={14} /> Back
       </button>
     </div>
   );

@@ -121,7 +121,7 @@ export function InviteModal({
             onClick={() => copyText(inviteUrl, setCopiedLink)}
           >
             {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-            {copiedLink ? "COPIED" : "COPY LINK"}
+            {copiedLink ? "Copied" : "Copy link"}
           </button>
         </div>
 
@@ -139,11 +139,11 @@ export function InviteModal({
             onClick={() => copyText(roomCode, setCopiedCode)}
           >
             {copiedCode ? <Check size={14} /> : <Copy size={14} />}
-            {copiedCode ? "CODE COPIED" : `CODE: ${roomCode}`}
+            {copiedCode ? "Code copied" : `Code: ${roomCode}`}
           </button>
           {canShare && (
             <button type="button" className="outline" onClick={handleShare}>
-              <Share2 size={14} /> SHARE
+              <Share2 size={14} /> Share
             </button>
           )}
         </div>

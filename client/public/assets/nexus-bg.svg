@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="haze" cx="50%" cy="48%" r="62%">
+      <stop offset="0" stop-color="#3d55e6" stop-opacity="0.62"/>
+      <stop offset="0.38" stop-color="#1d2a86" stop-opacity="0.42"/>
+      <stop offset="0.72" stop-color="#0a0e2c" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#03040d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violet" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#8a5cff" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#8a5cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#62d4ff" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#62d4ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6cb9ff" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#6cb9ff" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#e8f7ff" stop-opacity="0.95"/>
+      <stop offset="0.7" stop-color="#6fb4ff" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#5b8cff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="flareH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.24" stop-color="#bfe0ff" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.76" stop-color="#bfe0ff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="vignette" cx="50%" cy="50%" r="72%">
+      <stop offset="0.45" stop-color="#01020a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#01020a" stop-opacity="0.86"/>
+    </radialGradient>
+    <filter id="b2" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="b6" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="b12" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="b24" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="24"/></filter>
+
+    <g id="p1">
+      <circle cx="0" cy="0" r="34" fill="url(#cyan)" opacity="0.55" filter="url(#b12)"/>
+      <circle cx="0" cy="0" r="9" fill="#ffffff" filter="url(#b2)"/>
+      <circle cx="16" cy="-10" r="4" fill="#d9ecff" filter="url(#b2)"/>
+      <circle cx="-14" cy="12" r="3" fill="#b9d4ff" filter="url(#b2)"/>
+    </g>
+    <g id="p2">
+      <circle cx="0" cy="0" r="26" fill="url(#violet)" opacity="0.6" filter="url(#b12)"/>
+      <circle cx="0" cy="0" r="6.5" fill="#f2eaff" filter="url(#b2)"/>
+      <circle cx="18" cy="12" r="3.4" fill="#c9b8ff" filter="url(#b2)"/>
+    </g>
+    <g id="p3">
+      <circle cx="0" cy="0" r="20" fill="url(#cyan)" opacity="0.5" filter="url(#b6)"/>
+      <circle cx="0" cy="0" r="4.4" fill="#ffffff" filter="url(#b2)"/>
+    </g>
+    <g id="p4">
+      <circle cx="0" cy="0" r="7" fill="#dfeeff" opacity="0.85" filter="url(#b2)"/>
+    </g>
+  </defs>
+
+  <!-- deep space base -->
+  <rect width="1600" height="900" fill="#03040d"/>
+  <ellipse cx="800" cy="450" rx="860" ry="470" fill="url(#haze)"/>
+  <ellipse cx="330" cy="640" rx="460" ry="280" fill="url(#violet)" opacity="0.55"/>
+  <ellipse cx="1290" cy="250" rx="430" ry="270" fill="url(#violet)" opacity="0.5"/>
+  <ellipse cx="1180" cy="720" rx="360" ry="220" fill="url(#cyan)" opacity="0.3"/>
+
+  <!-- perspective rays -->
+  <g stroke="#9fc4ff" stroke-width="1.2" opacity="0.12">
+    <path d="M 800 450 L 0 70"/><path d="M 800 450 L 1600 70"/>
+    <path d="M 800 450 L 0 240"/><path d="M 800 450 L 1600 240"/>
+    <path d="M 800 450 L 0 830"/><path d="M 800 450 L 1600 830"/>
+    <path d="M 800 450 L 260 900"/><path d="M 800 450 L 1340 900"/>
+  </g>
+
+  <!-- mirrored particle clusters -->
+  <g>
+    <use href="#p1" transform="translate(1050 258) scale(1.1)"/>
+    <use href="#p1" transform="translate(550 258) scale(1.1)"/>
+    <use href="#p1" transform="translate(1170 352) scale(0.8)"/>
+    <use href="#p1" transform="translate(430 352) scale(0.8)"/>
+    <use href="#p1" transform="translate(1410 300) scale(0.72)"/>
+    <use href="#p1" transform="translate(190 300) scale(0.72)"/>
+    <use href="#p1" transform="translate(1030 626) scale(0.9)"/>
+    <use href="#p1" transform="translate(570 626) scale(0.9)"/>
+    <use href="#p1" transform="translate(1256 688) scale(0.68)"/>
+    <use href="#p1" transform="translate(344 688) scale(0.68)"/>
+    <use href="#p2" transform="translate(1124 188) scale(1.05)"/>
+    <use href="#p2" transform="translate(476 188) scale(1.05)"/>
+    <use href="#p2" transform="translate(1340 232) scale(0.9)"/>
+    <use href="#p2" transform="translate(260 232) scale(0.9)"/>
+    <use href="#p2" transform="translate(1204 574) scale(1)"/>
+    <use href="#p2" transform="translate(396 574) scale(1)"/>
+    <use href="#p2" transform="translate(1090 742) scale(0.8)"/>
+    <use href="#p2" transform="translate(510 742) scale(0.8)"/>
+    <use href="#p2" transform="translate(1488 470) scale(0.75)"/>
+    <use href="#p2" transform="translate(112 470) scale(0.75)"/>
+    <use href="#p3" transform="translate(982 442) scale(0.9)"/>
+    <use href="#p3" transform="translate(618 442) scale(0.9)"/>
+    <use href="#p3" transform="translate(1078 470) scale(0.72)"/>
+    <use href="#p3" transform="translate(522 470) scale(0.72)"/>
+    <use href="#p3" transform="translate(1360 392) scale(0.85)"/>
+    <use href="#p3" transform="translate(240 392) scale(0.85)"/>
+    <use href="#p3" transform="translate(1372 610) scale(0.7)"/>
+    <use href="#p3" transform="translate(228 610) scale(0.7)"/>
+    <use href="#p3" transform="translate(962 154) scale(0.65)"/>
+    <use href="#p3" transform="translate(638 154) scale(0.65)"/>
+    <use href="#p3" transform="translate(962 760) scale(0.65)"/>
+    <use href="#p3" transform="translate(638 760) scale(0.65)"/>
+  </g>
+  <!-- scattered dust (mirrored pairs) -->
+  <g fill="#dbe9ff" opacity="0.72" filter="url(#b2)">
+    <circle cx="1018" cy="116" r="3"/><circle cx="582" cy="116" r="3"/>
+    <circle cx="1238" cy="176" r="2.4"/><circle cx="362" cy="176" r="2.4"/>
+    <circle cx="1438" cy="196" r="2.8"/><circle cx="162" cy="196" r="2.8"/>
+    <circle cx="1468" cy="344" r="2.2"/><circle cx="132" cy="344" r="2.2"/>
+    <circle cx="1506" cy="586" r="2.6"/><circle cx="94" cy="586" r="2.6"/>
+    <circle cx="1286" cy="774" r="3"/><circle cx="314" cy="774" r="3"/>
+    <circle cx="1132" cy="838" r="2.4"/><circle cx="468" cy="838" r="2.4"/>
+    <circle cx="892" cy="96" r="2"/><circle cx="708" cy="96" r="2"/>
+    <circle cx="868" cy="812" r="2.2"/><circle cx="732" cy="812" r="2.2"/>
+  </g>
+
+  <!-- vertical beam -->
+  <rect x="770" y="0" width="60" height="900" fill="url(#beam)" opacity="0.7" filter="url(#b24)"/>
+  <rect x="786" y="0" width="28" height="900" fill="url(#beam)" opacity="0.85" filter="url(#b6)"/>
+  <rect x="797" y="0" width="6" height="900" fill="#f2faff" filter="url(#b2)"/>
+  <ellipse cx="800" cy="452" rx="64" ry="220" fill="url(#cyan)" opacity="0.5" filter="url(#b24)"/>
+
+  <!-- horizontal lens flare -->
+  <rect x="0" y="414" width="1600" height="72" fill="url(#flareH)" opacity="0.3" filter="url(#b24)"/>
+  <rect x="0" y="438" width="1600" height="24" fill="url(#flareH)" opacity="0.85" filter="url(#b6)"/>
+  <rect x="0" y="447" width="1600" height="6" fill="#ffffff" opacity="0.95" filter="url(#b2)"/>
+  <ellipse cx="800" cy="450" rx="210" ry="42" fill="#ffffff" opacity="0.55" filter="url(#b24)"/>
+
+  <!-- vignette -->
+  <rect width="1600" height="900" fill="url(#vignette)"/>
+</svg>
