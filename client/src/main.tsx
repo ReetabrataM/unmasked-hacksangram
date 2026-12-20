@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type {
   Interrogation,
@@ -20,7 +20,10 @@ import { IntroCinematic } from "./ui/IntroCinematic";
 import { Unmasking } from "./ui/Unmasking";
 import { Joystick } from "./ui/Joystick";
 import { DialogueBox } from "./ui/DialogueBox";
+import { RoomChatSidebar } from "./ui/RoomChatSidebar";
 import { useGameStore } from "./store/gameStore";
+
+const Manor3D = React.lazy(() => import("./game3d/Manor3D"));
 import { playPower, playWhisper } from "./utils/sound";
 import {
   playMidnightBell,
@@ -45,6 +48,7 @@ function App() {
   );
   const [powerResult, setPowerResult] = useState<PowerResult | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [renderMode, setRenderMode] = useState<"3d" | "2d">("3d");
 
   const activeErrand = useGameStore((s) => s.activeErrand);
   const activeDialogueTargetId = useGameStore((s) => s.activeDialogueTargetId);
@@ -362,74 +366,95 @@ function App() {
           me={me}
           isHost={isHost}
           onLeave={handleLeave}
+          renderMode={renderMode}
+          onToggleRenderMode={() =>
+            setRenderMode((m) => (m === "3d" ? "2d" : "3d"))
+          }
         />
       )}
       {view === "game" && room && room.phase === "intro" && (
         <IntroCinematic room={room} />
       )}
       {view === "game" && room && room.phase === "roam" && (
-        <div className="roam-shell">
-          <GameCanvas />
-          <RoamHud
-            room={room}
-            isHost={isHost}
-            onAction={triggerNearbyAction}
-            onHostCallMeeting={() =>
-              socket.emit("game:beginVote", { code: room.code })
-            }
-          />
-          <Joystick
-            actionLabel={
-              nearbyPrompt
-                ? nearbyPrompt.kind === "bell"
-                  ? "RING BELL"
-                  : nearbyPrompt.kind === "guest"
-                    ? "TALK"
-                    : "ERRAND"
-                : null
-            }
-            actionDisabled={
-              nearbyPrompt?.kind === "bell" && !nearbyPrompt.canRing
-            }
-            onAction={triggerNearbyAction}
-          />
-          {activeDialogueTargetId &&
-            (() => {
-              const targetGuest = room.players.find(
-                (p) => p.id === activeDialogueTargetId,
-              );
-              if (!targetGuest) return null;
-              return (
-                <DialogueBox
-                  room={room}
-                  playerId={playerId}
-                  guest={targetGuest}
-                  typingIds={typingIds}
-                  incomingPrompt={incomingPrompt}
-                  onClearPrompt={() => setIncomingPrompt(null)}
-                  onClose={() => setActiveDialogueTargetId(null)}
-                />
-              );
-            })()}
-          {activeErrand && (
-            <ErrandModal
-              station={activeErrand}
-              onCancel={() => setActiveErrand(null)}
-              onComplete={(proof) => {
-                socket.emit(
-                  "errand:complete",
-                  {
-                    code: room.code,
-                    stationId: activeErrand.id,
-                    proof,
-                  },
-                  () => {
-                    setActiveErrand(null);
-                  },
-                );
-              }}
+        <div className="roam-split">
+          <div className="roam-stage">
+            {renderMode === "3d" ? (
+              <Suspense fallback={<GameCanvas />}>
+                <Manor3D />
+              </Suspense>
+            ) : (
+              <GameCanvas />
+            )}
+            <RoamHud
+              room={room}
+              isHost={isHost}
+              renderMode={renderMode}
+              onToggleRenderMode={() =>
+                setRenderMode((m) => (m === "3d" ? "2d" : "3d"))
+              }
+              onAction={triggerNearbyAction}
+              onHostCallMeeting={() =>
+                socket.emit("game:beginVote", { code: room.code })
+              }
             />
-          )}
+            <Joystick
+              actionLabel={
+                nearbyPrompt
+                  ? nearbyPrompt.kind === "bell"
+                    ? "RING BELL"
+                    : nearbyPrompt.kind === "guest"
+                      ? "TALK"
+                      : "ERRAND"
+                  : null
+              }
+              actionDisabled={
+                nearbyPrompt?.kind === "bell" && !nearbyPrompt.canRing
+              }
+              onAction={triggerNearbyAction}
+            />
+            {activeDialogueTargetId &&
+              (() => {
+                const targetGuest = room.players.find(
+                  (p) => p.id === activeDialogueTargetId,
+                );
+                if (!targetGuest) return null;
+                return (
+                  <DialogueBox
+                    room={room}
+                    playerId={playerId}
+                    guest={targetGuest}
+                    typingIds={typingIds}
+                    incomingPrompt={incomingPrompt}
+                    onClearPrompt={() => setIncomingPrompt(null)}
+                    onClose={() => setActiveDialogueTargetId(null)}
+                  />
+                );
+              })()}
+            {activeErrand && (
+              <ErrandModal
+                station={activeErrand}
+                onCancel={() => setActiveErrand(null)}
+                onComplete={(proof) => {
+                  socket.emit(
+                    "errand:complete",
+                    {
+                      code: room.code,
+                      stationId: activeErrand.id,
+                      proof,
+                    },
+                    () => {
+                      setActiveErrand(null);
+                    },
+                  );
+                }}
+              />
+            )}
+          </div>
+          <RoomChatSidebar
+            room={room}
+            playerId={playerId}
+            typingIds={typingIds}
+          />
         </div>
       )}
       {view === "game" && room && room.phase === "unmasking" && room.unmasking && (

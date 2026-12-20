@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bell, Clock, Check, MessageSquare, Sparkles, Vote } from "lucide-react";
+import { Bell, Box, Clock, Check, MessageSquare, Sparkles, Vote } from "lucide-react";
 import { ERRAND_STATIONS, MANOR_ROOMS, type PublicRoom } from "@unmasked/shared";
 import { useGameStore } from "../store/gameStore";
 
@@ -12,11 +12,15 @@ function formatClock(endsAt?: number, now = Date.now()): string | null {
 export function RoamHud({
   room,
   isHost,
+  renderMode,
+  onToggleRenderMode,
   onAction,
   onHostCallMeeting,
 }: {
   room: PublicRoom;
   isHost: boolean;
+  renderMode: "3d" | "2d";
+  onToggleRenderMode: () => void;
   onAction: () => void;
   onHostCallMeeting: () => void;
 }) {
@@ -26,8 +30,6 @@ export function RoamHud({
   const goal = useGameStore((s) => s.eveningGoal);
   const reducedEffects = useGameStore((s) => s.reducedEffects);
   const toggleReducedEffects = useGameStore((s) => s.toggleReducedEffects);
-  const showRoomLog = useGameStore((s) => s.showRoomLog);
-  const setShowRoomLog = useGameStore((s) => s.setShowRoomLog);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -78,11 +80,11 @@ export function RoamHud({
         <div className="hud-actions-mini">
           <button
             type="button"
-            className={`hud-mini-btn ${showRoomLog ? "active" : ""}`}
-            onClick={() => setShowRoomLog(!showRoomLog)}
-            title="Toggle live public room conversation log"
+            className="hud-mini-btn view-mode-toggle"
+            onClick={onToggleRenderMode}
+            title="Switch between 3D Nintendo 3DS view and 2D pixel view"
           >
-            <MessageSquare size={12} /> ROOM LOG ({room.messages.length})
+            <Box size={12} /> {renderMode === "3d" ? "3DS" : "2D"}
           </button>
           <button
             type="button"
@@ -102,25 +104,6 @@ export function RoamHud({
             </button>
           )}
         </div>
-        {showRoomLog && (
-          <div className="room-log-drawer">
-            <div className="room-log-head">
-              <span className="tiny">PUBLIC ROOM FEED</span>
-              <small>{room.myWhisperBudget ?? 0}/2 whispers left</small>
-            </div>
-            <div className="room-log-list">
-              {room.messages.length === 0 ? (
-                <small className="muted">Walk up to a guest and press E to talk.</small>
-              ) : (
-                room.messages.slice(-14).map((m) => (
-                  <div className="room-log-item" key={m.id}>
-                    <b>{m.name}:</b> <span>{m.text}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {nearbyPrompt && (

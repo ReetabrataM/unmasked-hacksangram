@@ -10,4 +10,6 @@ All new visual and audio assets created for **UNMASKED: The Midnight Masquerade*
 | Sound effects (footsteps, bell, errand chime, vote stamp, unmasking sting, ambient drone) | Synthesized via Web Audio API in `client/src/game/audio/synth.ts` and `client/src/utils/sound.ts` | Original / Project License |
 | Icons (`lucide-react`) | npm dependency | ISC |
 | Game engine (`phaser@3.90.0`) | npm dependency | MIT |
+| 3D engine (`three`, `@types/three`) | npm dependency | MIT |
+| 3DS-style 3D models (`client/public/models/*.glb`, 21 files) | Procedurally generated locally via Blender 5.2.0 LTS using `scripts/generate_3ds_models.py` | Original / Project License |
 | Existing menu/landing images (`client/public/assets/*`) | Pre-existing repository files (used for menu/landing decoration only, not in-world sprites) | Pre-existing |

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import {
   ArrowRight,
+  Box,
   Calendar,
   Check,
   Copy,
@@ -28,6 +29,8 @@ import { BADGE_DEFS, loadStats } from "../utils/badges";
 import { GameCanvas } from "../game/GameCanvas";
 import { CustomizeMask } from "../ui/CustomizeMask";
 import { renderPortraitDataUrl } from "../game/sprites/SpriteFactory";
+
+const Manor3D = React.lazy(() => import("../game3d/Manor3D"));
 
 // Cool "signal" palette shared by lobby seats, roster, chat bubbles and vote cards.
 const colors = [
@@ -57,11 +60,15 @@ export function LobbyView({
   me,
   isHost,
   onLeave,
+  renderMode = "3d",
+  onToggleRenderMode,
 }: {
   room: PublicRoom;
   me?: PublicPlayer;
   isHost: boolean;
   onLeave: () => void;
+  renderMode?: "3d" | "2d";
+  onToggleRenderMode?: () => void;
 }) {
   const { inviteUrl } = useInviteUrl(room.code);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -219,17 +226,38 @@ export function LobbyView({
       )}
 
       <div className="foyer-stage">
-        <GameCanvas />
+        {renderMode === "3d" ? (
+          <Suspense fallback={<GameCanvas />}>
+            <Manor3D />
+          </Suspense>
+        ) : (
+          <GameCanvas />
+        )}
         <div className="foyer-overlay-label">
-          <span>THE FOYER · WALK WITH WASD / ARROWS</span>
+          <span>
+            THE FOYER · {renderMode === "3d" ? "3DS VIEW" : "2D VIEW"} · WALK
+            WITH WASD / ARROWS
+          </span>
         </div>
-        <button
-          type="button"
-          className="foyer-customize-btn"
-          onClick={() => setShowCustomize((v) => !v)}
-        >
-          <Sparkles size={13} /> {showCustomize ? "HIDE MASK STUDIO" : "CUSTOMIZE MASK"}
-        </button>
+        <div className="foyer-stage-actions">
+          {onToggleRenderMode && (
+            <button
+              type="button"
+              className="foyer-mode-btn"
+              onClick={onToggleRenderMode}
+              title="Toggle 3D Nintendo 3DS / 2D Pixel view"
+            >
+              <Box size={13} /> {renderMode === "3d" ? "SWITCH TO 2D" : "SWITCH TO 3DS"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="foyer-customize-btn"
+            onClick={() => setShowCustomize((v) => !v)}
+          >
+            <Sparkles size={13} /> {showCustomize ? "HIDE MASK STUDIO" : "CUSTOMIZE MASK"}
+          </button>
+        </div>
       </div>
 
       {showCustomize && me && (
