@@ -4,6 +4,7 @@ import type {
   Interrogation,
   PowerResult,
   PublicRoom,
+  Sighting,
   Whisper,
 } from "@unmasked/shared";
 import { clearSession, loadSession, saveSession, socket } from "./socket";
@@ -12,7 +13,20 @@ import { HomeView } from "./views/Home";
 import { AuthView } from "./views/Auth";
 import { LobbyView } from "./views/Lobby";
 import { GameView } from "./views/Game";
+import { GameCanvas } from "./game/GameCanvas";
+import { ErrandModal } from "./game/errands/ErrandModal";
+import { RoamHud } from "./ui/Hud";
+import { IntroCinematic } from "./ui/IntroCinematic";
+import { Unmasking } from "./ui/Unmasking";
+import { Joystick } from "./ui/Joystick";
+import { useGameStore } from "./store/gameStore";
 import { playPower, playWhisper } from "./utils/sound";
+import {
+  playMidnightBell,
+  startAmbientDrone,
+  stopAmbientDrone,
+  unlockAudio,
+} from "./game/audio/synth";
 import "./styles.css";
 
 function App() {
@@ -30,6 +44,15 @@ function App() {
   );
   const [powerResult, setPowerResult] = useState<PowerResult | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const activeErrand = useGameStore((s) => s.activeErrand);
+  const nearbyPrompt = useGameStore((s) => s.nearbyPrompt);
+  const setActiveErrand = useGameStore((s) => s.setActiveErrand);
+  const setStoreRoom = useGameStore((s) => s.setRoom);
+  const setStorePlayerId = useGameStore((s) => s.setPlayerId);
+  const setMeter = useGameStore((s) => s.setMeter);
+  const setSightings = useGameStore((s) => s.setSightings);
+  const triggerBellShake = useGameStore((s) => s.triggerBellShake);
 
   useEffect(() => {
     const urlCode = new URLSearchParams(window.location.search).get("room");
@@ -49,6 +72,7 @@ function App() {
         }
         setRoomCode(res.code);
         setPlayerId(res.playerId);
+        setStorePlayerId(res.playerId);
         saveSession(res);
       });
     };
@@ -61,15 +85,35 @@ function App() {
 
     const onState = (r: PublicRoom) => {
       setRoom(r);
+      setStoreRoom(r);
       setError("");
       setView(r.phase === "lobby" ? "lobby" : "game");
       if (r.phase === "lobby") {
         setPowerResult(null);
+        setActiveErrand(null);
+        stopAmbientDrone();
+      } else if (r.phase === "roam") {
+        startAmbientDrone();
+      } else {
+        setActiveErrand(null);
+        stopAmbientDrone();
+      }
+      if (r.phase === "discussion" && r.meetingTriggerReason === "bell") {
+        playMidnightBell();
+        triggerBellShake();
       }
       if (r.phase !== "discussion") {
         setTypingIds([]);
         setIncomingPrompt(null);
       }
+    };
+
+    const onMeter = ({ value, goal }: { value: number; goal: number }) => {
+      setMeter(value, goal);
+    };
+
+    const onSightings = ({ items }: { items: Sighting[] }) => {
+      setSightings(items);
     };
 
     const onTyping = ({
@@ -85,28 +129,27 @@ function App() {
       });
     };
 
-    const onPrompt = (prompt: Interrogation) => {
-      setIncomingPrompt(prompt);
-    };
-
+    const onPrompt = (prompt: Interrogation) => setIncomingPrompt(prompt);
     const onWhisper = (w: Whisper) => {
       playWhisper();
       setToast(`Whisper from ${w.fromName}`);
       window.setTimeout(() => setToast(null), 2600);
     };
-
     const onPowerResult = (res: PowerResult) => {
       playPower();
       setPowerResult(res);
     };
-
     const onError = ({ message }: { message: string }) => {
       setError(message);
+      setToast(message);
+      window.setTimeout(() => setToast(null), 2400);
     };
 
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("room:state", onState);
+    socket.on("meter:update", onMeter);
+    socket.on("sightings:list", onSightings);
     socket.on("player:typing", onTyping);
     socket.on("interrogate:prompt", onPrompt);
     socket.on("whisper:incoming", onWhisper);
@@ -122,13 +165,30 @@ function App() {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
       socket.off("room:state", onState);
+      socket.off("meter:update", onMeter);
+      socket.off("sightings:list", onSightings);
       socket.off("player:typing", onTyping);
       socket.off("interrogate:prompt", onPrompt);
       socket.off("whisper:incoming", onWhisper);
       socket.off("power:result", onPowerResult);
       socket.off("room:error", onError);
+      stopAmbientDrone();
     };
-  }, []);
+  }, [setActiveErrand, setMeter, setSightings, setStorePlayerId, setStoreRoom, triggerBellShake]);
+
+  // Press E to interact with nearby errand or Midnight Bell
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "e") return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (room?.phase === "roam" && !activeErrand) {
+        triggerNearbyAction();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   useEffect(() => {
     document.body.dataset.view = view;
@@ -138,14 +198,12 @@ function App() {
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) =>
-        entries.forEach(
-          (entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add("is-visible");
-              observer.unobserve(entry.target);
-            }
-          },
-        ),
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        }),
       { threshold: 0.18 },
     );
     document
@@ -168,6 +226,7 @@ function App() {
   };
 
   const handleCreate = () => {
+    unlockAudio();
     if (!validateName()) return;
     socket.emit("room:create", { name: name.trim() }, (res) => {
       if ("error" in res) {
@@ -177,11 +236,13 @@ function App() {
       saveSession(res);
       setRoomCode(res.code);
       setPlayerId(res.playerId);
+      setStorePlayerId(res.playerId);
       setView("lobby");
     });
   };
 
   const handleJoin = () => {
+    unlockAudio();
     if (!validateName()) return;
     if (!roomCode.trim()) {
       setError("Enter a room code");
@@ -198,6 +259,7 @@ function App() {
         saveSession(res);
         setRoomCode(res.code);
         setPlayerId(res.playerId);
+        setStorePlayerId(res.playerId);
         setView("lobby");
       },
     );
@@ -206,12 +268,46 @@ function App() {
   const handleLeave = () => {
     clearSession();
     setRoom(null);
+    setStoreRoom(null);
     setPlayerId("");
+    setStorePlayerId("");
     setRoomCode("");
     setTypingIds([]);
     setIncomingPrompt(null);
     setPowerResult(null);
+    setActiveErrand(null);
+    stopAmbientDrone();
     setView("home");
+  };
+
+  const triggerNearbyAction = () => {
+    if (!room || !nearbyPrompt) return;
+    unlockAudio();
+    if (nearbyPrompt.kind === "bell") {
+      if (!nearbyPrompt.canRing) return;
+      socket.emit("bell:ring", { code: room.code }, (res) => {
+        if (!res?.ok && res?.error) {
+          setToast(res.error);
+          window.setTimeout(() => setToast(null), 2200);
+        } else {
+          playMidnightBell();
+          triggerBellShake();
+        }
+      });
+    } else if (nearbyPrompt.kind === "errand") {
+      socket.emit(
+        "errand:start",
+        { code: room.code, stationId: nearbyPrompt.station.id },
+        (res) => {
+          if (res?.ok) {
+            setActiveErrand(nearbyPrompt.station);
+          } else if (res?.error) {
+            setToast(res.error);
+            window.setTimeout(() => setToast(null), 2200);
+          }
+        },
+      );
+    }
   };
 
   const me = room?.players.find((p) => p.id === playerId);
@@ -255,20 +351,75 @@ function App() {
           onLeave={handleLeave}
         />
       )}
-      {view === "game" && room && (
-        <GameView
-          room={room}
-          me={me}
-          playerId={playerId}
-          isHost={isHost}
-          typingIds={typingIds}
-          incomingPrompt={incomingPrompt}
-          onClearPrompt={() => setIncomingPrompt(null)}
-          powerResult={powerResult}
-          onClearPowerResult={() => setPowerResult(null)}
-          error={error}
-        />
+      {view === "game" && room && room.phase === "intro" && (
+        <IntroCinematic room={room} />
       )}
+      {view === "game" && room && room.phase === "roam" && (
+        <div className="roam-shell">
+          <GameCanvas />
+          <RoamHud
+            room={room}
+            isHost={isHost}
+            onAction={triggerNearbyAction}
+            onHostCallMeeting={() =>
+              socket.emit("game:beginVote", { code: room.code })
+            }
+          />
+          <Joystick
+            actionLabel={
+              nearbyPrompt
+                ? nearbyPrompt.kind === "bell"
+                  ? "RING BELL"
+                  : "ERRAND"
+                : null
+            }
+            actionDisabled={
+              nearbyPrompt?.kind === "bell" && !nearbyPrompt.canRing
+            }
+            onAction={triggerNearbyAction}
+          />
+          {activeErrand && (
+            <ErrandModal
+              station={activeErrand}
+              onCancel={() => setActiveErrand(null)}
+              onComplete={(proof) => {
+                socket.emit(
+                  "errand:complete",
+                  {
+                    code: room.code,
+                    stationId: activeErrand.id,
+                    proof,
+                  },
+                  () => {
+                    setActiveErrand(null);
+                  },
+                );
+              }}
+            />
+          )}
+        </div>
+      )}
+      {view === "game" && room && room.phase === "unmasking" && room.unmasking && (
+        <Unmasking data={room.unmasking} />
+      )}
+      {view === "game" &&
+        room &&
+        room.phase !== "intro" &&
+        room.phase !== "roam" &&
+        room.phase !== "unmasking" && (
+          <GameView
+            room={room}
+            me={me}
+            playerId={playerId}
+            isHost={isHost}
+            typingIds={typingIds}
+            incomingPrompt={incomingPrompt}
+            onClearPrompt={() => setIncomingPrompt(null)}
+            powerResult={powerResult}
+            onClearPowerResult={() => setPowerResult(null)}
+            error={error}
+          />
+        )}
     </Shell>
   );
 }

@@ -26,6 +26,10 @@ import { socket } from "../socket";
 import { InviteModal } from "../components/InviteModal";
 import { SuspicionChart } from "../components/SuspicionChart";
 import { ResultCardModal } from "../components/ResultCardModal";
+import { AlibiBoard } from "../ui/AlibiBoard";
+import { renderPortraitDataUrl } from "../game/sprites/SpriteFactory";
+import { playVoteStamp } from "../game/audio/synth";
+import { useGameStore } from "../store/gameStore";
 import {
   playHeartbeat,
   playPhaseChange,
@@ -137,6 +141,7 @@ export function GameView({
   const [trustFlags, setTrustFlags] = useState<string[]>([]);
   const [unlockedBadges, setUnlockedBadges] = useState<BadgeId[]>([]);
   const [now, setNow] = useState(Date.now());
+  const sightings = useGameStore((s) => s.sightings);
 
   const typingTimer = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -300,6 +305,7 @@ export function GameView({
 
   const vote = (targetId: string) => {
     if (isSpectator || room.phase !== "voting" || targetId === playerId) return;
+    playVoteStamp();
     socket.emit("game:vote", { code: room.code, targetId });
   };
 
@@ -363,13 +369,13 @@ export function GameView({
           </span>
           <h2 className={room.phase === "reveal" ? "glitch-text" : ""}>
             {room.phase === "discussion"
-              ? "THE CONVERSATION"
+              ? "THE TABLE"
               : room.phase === "defense"
                 ? "DEFENSE STAND"
                 : room.phase === "voting"
                   ? room.runoffIds?.length
                     ? "RUNOFF VOTE"
-                    : "WHO IS THE AI?"
+                    : "WHO IS NOT HUMAN?"
                   : "THE MASK COMES OFF"}
           </h2>
         </div>
@@ -457,7 +463,7 @@ export function GameView({
       <div className="gamebody">
         <aside>
           <span className="tiny">IN THE ROOM · {room.players.length}</span>
-          {room.players.map((p, i) => {
+          {room.players.map((p) => {
             const pts = p.pointedCount ?? 0;
             const iPointed = room.myPointTargetId === p.id;
             const mutedNow = Boolean(p.mutedUntil && p.mutedUntil > now);
@@ -466,12 +472,11 @@ export function GameView({
                 className={`row ${p.eliminated ? "is-eliminated" : ""}`}
                 key={p.id}
               >
-                <div
-                  className="mini"
-                  style={{ background: colors[i % colors.length] }}
-                >
-                  {p.name[0]?.toUpperCase()}
-                </div>
+                <img
+                  src={renderPortraitDataUrl(p.appearance, 2)}
+                  alt={p.name}
+                  className="pixel-img guest-portrait-thumb"
+                />
                 <div className="row-info">
                   <span>
                     {p.name}
@@ -583,7 +588,7 @@ export function GameView({
                 </small>
               </div>
               <div className="vote-grid">
-                {votablePlayers.map((p, i) => {
+                {votablePlayers.map((p) => {
                   const isSelf = p.id === playerId;
                   const isSelected = room.myVote === p.id;
                   return (
@@ -594,18 +599,17 @@ export function GameView({
                       className={`vote-card ${isSelected ? "selected" : ""}`}
                       onClick={() => vote(p.id)}
                     >
-                      <span
-                        className="mini"
-                        style={{ background: colors[i % colors.length] }}
-                      >
-                        {p.name[0]?.toUpperCase()}
-                      </span>
+                      <img
+                        src={renderPortraitDataUrl(p.appearance, 3)}
+                        alt={p.name}
+                        className="pixel-img guest-portrait-vote"
+                      />
                       <b>{p.name}</b>
                       <small>
                         {isSelf
                           ? "YOU"
                           : isSelected
-                            ? "SELECTED"
+                            ? "STAMPED"
                             : p.connected
                               ? "VOTE"
                               : "OFFLINE"}
@@ -678,13 +682,24 @@ export function GameView({
                 >
                   <div className="bubble-head">
                     <div className="bubble-sender">
-                      <span
-                        className="bubble-avatar"
-                        style={{ background: seatColor }}
-                        aria-hidden="true"
-                      >
-                        {m.name[0]?.toUpperCase()}
-                      </span>
+                      {playerIdx >= 0 ? (
+                        <img
+                          src={renderPortraitDataUrl(
+                            room.players[playerIdx].appearance,
+                            2,
+                          )}
+                          alt={m.name}
+                          className="pixel-img guest-portrait-chat"
+                        />
+                      ) : (
+                        <span
+                          className="bubble-avatar"
+                          style={{ background: seatColor }}
+                          aria-hidden="true"
+                        >
+                          {m.name[0]?.toUpperCase()}
+                        </span>
+                      )}
                       <b style={{ color: seatColor }}>{m.name}</b>
                       {isSelf && <small className="you-pill">YOU</small>}
                       {m.stance && (
@@ -760,7 +775,17 @@ export function GameView({
           {(room.phase === "discussion" || room.phase === "defense") &&
             !isSpectator && (
               <>
-                {room.phase === "discussion" && (
+                {(room.phase === "discussion" ||
+            room.phase === "defense" ||
+            room.phase === "voting") && (
+            <AlibiBoard
+              sightings={
+                sightings.length > 0 ? sightings : room.mySightings
+              }
+            />
+          )}
+
+          {room.phase === "discussion" && (
                   <div className="chattools">
                     <div className="toolhead">
                       <span>
@@ -891,7 +916,17 @@ export function GameView({
                   </button>
                 </form>
 
-                {room.phase === "discussion" && (
+                {(room.phase === "discussion" ||
+            room.phase === "defense" ||
+            room.phase === "voting") && (
+            <AlibiBoard
+              sightings={
+                sightings.length > 0 ? sightings : room.mySightings
+              }
+            />
+          )}
+
+          {room.phase === "discussion" && (
                   <form
                     className="interrogate"
                     onSubmit={(e) => {
@@ -953,6 +988,16 @@ export function GameView({
                   ? "Select the participant you believe is the AI. Plurality decides."
                   : "Case closed. Inspect the suspicion timeline and share the verdict."}
           </p>
+
+          {(room.phase === "discussion" ||
+            room.phase === "defense" ||
+            room.phase === "voting") && (
+            <AlibiBoard
+              sightings={
+                sightings.length > 0 ? sightings : room.mySightings
+              }
+            />
+          )}
 
           {room.phase === "discussion" && (
             <div className="sideops">

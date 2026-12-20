@@ -7,10 +7,12 @@ import {
   Link2,
   Plus,
   Shield,
+  Sparkles,
   Trophy,
   Users,
 } from "lucide-react";
 import type {
+  Appearance,
   DailyChallenge,
   Difficulty,
   GameMode,
@@ -23,6 +25,9 @@ import type {
 import { SERVER_URL, socket } from "../socket";
 import { InviteModal, useInviteUrl } from "../components/InviteModal";
 import { BADGE_DEFS, loadStats } from "../utils/badges";
+import { GameCanvas } from "../game/GameCanvas";
+import { CustomizeMask } from "../ui/CustomizeMask";
+import { renderPortraitDataUrl } from "../game/sprites/SpriteFactory";
 
 // Cool "signal" palette shared by lobby seats, roster, chat bubbles and vote cards.
 const colors = [
@@ -63,6 +68,7 @@ export function LobbyView({
   const [copiedLink, setCopiedLink] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [showDaily, setShowDaily] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
   const [daily, setDaily] = useState<DailyChallenge | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
 
@@ -212,15 +218,37 @@ export function LobbyView({
         </div>
       )}
 
+      <div className="foyer-stage">
+        <GameCanvas />
+        <div className="foyer-overlay-label">
+          <span>THE FOYER · WALK WITH WASD / ARROWS</span>
+        </div>
+        <button
+          type="button"
+          className="foyer-customize-btn"
+          onClick={() => setShowCustomize((v) => !v)}
+        >
+          <Sparkles size={13} /> {showCustomize ? "HIDE MASK STUDIO" : "CUSTOMIZE MASK"}
+        </button>
+      </div>
+
+      {showCustomize && me && (
+        <CustomizeMask
+          appearance={me.appearance}
+          onChange={(next: Appearance) =>
+            socket.emit("appearance:set", { code: room.code, appearance: next })
+          }
+        />
+      )}
+
       <div className="players">
-        {room.players.map((p, i) => (
+        {room.players.map((p) => (
           <div className="playercard" key={p.id}>
-            <div
-              className="avatar"
-              style={{ background: colors[i % colors.length] }}
-            >
-              <span>{p.name[0]?.toUpperCase()}</span>
-            </div>
+            <img
+              src={renderPortraitDataUrl(p.appearance, 3)}
+              alt={`${p.name}'s mask`}
+              className="pixel-img guest-portrait-thumb"
+            />
             <div>
               <b>{p.name}</b>
               <small>
@@ -478,12 +506,12 @@ export function LobbyView({
       </div>
 
       <div className="atmosphere">
-        <img src="/assets/war-room.png" alt="Underground interrogation war room" />
+        <img src="/assets/war-room.png" alt="Blackwood Manor foyer" />
         <div>
           <span className="tiny">THE RULES ARE SIMPLE</span>
           <p>
-            Discuss, point, whisper, use your secret role power, survive defense
-            speeches, and unmask the undercover intelligence.
+            Walk Blackwood Manor, complete errands to fill the Evening Meter,
+            ring the Midnight Bell, compare alibis, and unmask the hidden guest.
           </p>
         </div>
       </div>

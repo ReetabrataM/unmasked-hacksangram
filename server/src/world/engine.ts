@@ -109,7 +109,7 @@ export class WorldEngine {
         id: p.id,
         x: spot.x,
         y: spot.y,
-        dir: zone === "ballroom" ? (spot.y > 14 * 32 ? "up" : "down") : "down",
+        dir: "down",
         anim: p.eliminated ? "ghost" : "idle",
         roomId: getRoomAt(spot.x, spot.y),
         inputDx: 0,
