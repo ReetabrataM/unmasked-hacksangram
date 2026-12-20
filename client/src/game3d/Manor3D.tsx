@@ -1,6 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import {
   appearanceKey,
   BELL_POSITION,
@@ -22,38 +26,48 @@ import { useGameStore } from "../store/gameStore";
 import { SnapshotInterpolator } from "../game/net/interpolation";
 import { MovementPredictor } from "../game/net/prediction";
 import { playFootstep, unlockAudio } from "../game/audio/synth";
+import { createManorPBRBundle, type PBRTextureSet } from "./textures";
+import { buildManorEnvironment } from "./environment";
 
 const SCALE = 1 / 32; // 1 tile (32px) = 1.0 Three.js world unit (40 x 28 units!)
-const WALL_H = 1.75;
+const WALL_H = 1.85;
 const INPUT_SEND_INTERVAL_MS = 50;
 
-const FLOOR_COLORS: Record<string, { a: string; b: string }> = {
-  marble: { a: "#322e42", b: "#433d57" },
-  wood: { a: "#473126", b: "#3c281f" },
-  stone: { a: "#303440", b: "#383d4a" },
-  conservatory: { a: "#233d36", b: "#2c4c43" },
-  carpet: { a: "#562332", b: "#622839" },
-};
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
-function makeCheckerTexture(hexA: string, hexB: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = hexA;
-  ctx.fillRect(0, 0, 32, 32);
-  ctx.fillRect(32, 32, 32, 32);
-  ctx.fillStyle = hexB;
-  ctx.fillRect(32, 0, 32, 32);
-  ctx.fillRect(0, 32, 32, 32);
-  ctx.strokeStyle = "rgba(255,244,218,0.06)";
-  ctx.strokeRect(0, 0, 32, 32);
-  ctx.strokeRect(32, 32, 32, 32);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  return tex;
+function makeFloorMaterial(
+  src: PBRTextureSet,
+  repeatX: number,
+  repeatY: number,
+  bumpScale: number,
+  metalness: number,
+): THREE.MeshStandardMaterial {
+  const map = src.map.clone();
+  const bump = src.bumpMap.clone();
+  const rough = src.roughnessMap.clone();
+  for (const t of [map, bump, rough]) {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeatX, repeatY);
+    t.needsUpdate = true;
+  }
+  return new THREE.MeshStandardMaterial({
+    map,
+    bumpMap: bump,
+    bumpScale,
+    roughnessMap: rough,
+    roughness: 0.92,
+    metalness,
+  });
 }
 
 function makeLabelSprite(text: string, isLocal: boolean): THREE.Sprite {
@@ -76,6 +90,7 @@ function makeLabelSprite(text: string, isLocal: boolean): THREE.Sprite {
   ctx.fillText(text, 128, 28);
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(2.3, 0.5, 1);
@@ -102,9 +117,10 @@ type Guest3DNode = {
 };
 
 /**
- * Nintendo 3DS-style 3D Blackwood Manor rendered with Three.js + Blender GLB assets.
- * Uses the exact same authoritative server snapshots, shared collision predictor,
- * sightings, errands, Midnight Bell, and Pokemon-style dialogue triggers as 2D mode.
+ * Polished Nintendo 3DS-style 3D Blackwood Manor rendered with Three.js + Blender GLBs.
+ * Features procedural PBR maps (color + bump + roughness), PMREM environment lighting,
+ * planar-reflecting moonlit pond, volumetric moonlight god rays, wall-floor AO strips,
+ * varied instanced flora/props, contact shadows, soft bokeh particles, and ACES bloom.
  */
 export default function Manor3D({ className = "" }: { className?: string }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -116,106 +132,176 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     let disposed = false;
     let rafId = 0;
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    const initW = container.clientWidth || 800;
+    const initH = Math.max(1, container.clientHeight || 560);
+
+    // Renderer with ACES filmic tone mapping & high-res soft shadows
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth || 800, container.clientHeight || 560);
+    renderer.setSize(initW, initH);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.14;
     container.appendChild(renderer.domElement);
 
-    // Scene & cozy 3DS twilight atmosphere
+    // Scene & layered midnight-indigo atmospheric haze
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#131120");
-    scene.fog = new THREE.FogExp2("#131120", 0.017);
+    scene.background = new THREE.Color("#0f1220");
+    scene.fog = new THREE.FogExp2("#121629", 0.0155);
 
-    // Tilted Nintendo 3DS diorama camera
-    const camera = new THREE.PerspectiveCamera(
-      40,
-      Math.max(0.5, (container.clientWidth || 800) / Math.max(1, container.clientHeight || 560)),
-      0.5,
-      120,
-    );
+    // Tilted Nintendo 3DS diorama camera (wheel zoom + [C] wide/close-up inspection toggle)
+    const camera = new THREE.PerspectiveCamera(39, Math.max(0.5, initW / initH), 0.5, 130);
     camera.position.set(19.5, 13.5, 29.5);
 
-    // Lighting: warm masquerade chandelier fill + cool moonlit hemisphere
-    const hemi = new THREE.HemisphereLight("#b8c8ff", "#38242e", 1.15);
+    // Post-processing: restrained bloom on candlelight flames, moonlight & golden rings
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(initW, initH),
+      0.28, // restrained strength so highlights glow without washing out detail
+      0.55,
+      0.72,
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    // Procedural PBR texture bundle & exterior/AO/water/god-ray environment
+    const pbr = createManorPBRBundle();
+    const envCtrl = buildManorEnvironment(scene, renderer, pbr);
+
+    // Balanced moonlight hemisphere + warm key directional light (high contrast yet readable)
+    const hemi = new THREE.HemisphereLight("#9fb8ff", "#341e27", 0.85);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight("#ffe4be", 1.35);
-    sun.position.set(22, 26, 18);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 70;
-    sun.shadow.camera.left = -28;
-    sun.shadow.camera.right = 28;
-    sun.shadow.camera.top = 24;
-    sun.shadow.camera.bottom = -24;
-    scene.add(sun);
+    const keyLight = new THREE.DirectionalLight("#ffe0b2", 1.55);
+    const manorCenterX = WORLD_WIDTH * SCALE * 0.5;
+    const manorCenterZ = WORLD_HEIGHT * SCALE * 0.5;
+    keyLight.position.set(manorCenterX + 10, 30, manorCenterZ + 12);
+    keyLight.target.position.set(manorCenterX, 0, manorCenterZ);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 4;
+    keyLight.shadow.camera.far = 76;
+    keyLight.shadow.camera.left = -28;
+    keyLight.shadow.camera.right = 28;
+    keyLight.shadow.camera.top = 24;
+    keyLight.shadow.camera.bottom = -24;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.03;
+    scene.add(keyLight);
+    scene.add(keyLight.target);
 
-    // Candlelight point lights in key rooms
+    // Also dispose keyLight target implicitly via scene cleanup — no extra leak.
+    // Subtle cool moonlight rim directional light from the north reflecting pond
+    const rimLight = new THREE.DirectionalLight("#7aa8ff", 0.56);
+    rimLight.position.set(manorCenterX, 14, -22);
+    rimLight.target.position.set(manorCenterX, 0, manorCenterZ);
+    scene.add(rimLight);
+    scene.add(rimLight.target);
+
+    // Candlelight point lights across key rooms + visible glowing flame halos
     const candleLights: THREE.PointLight[] = [];
-    for (const c of CANDLES.slice(0, 8)) {
-      const pl = new THREE.PointLight("#ffbe6b", 2.1, 10.5, 1.5);
-      pl.position.set(c.x * SCALE, 1.9, c.y * SCALE);
+    const flameSprites: Array<{ sprite: THREE.Sprite; phase: number; baseY: number }> = [];
+    for (let i = 0; i < Math.min(10, CANDLES.length); i++) {
+      const c = CANDLES[i];
+      const pl = new THREE.PointLight("#ffb65c", 2.35, 11.5, 1.55);
+      pl.position.set(c.x * SCALE, 1.85, c.y * SCALE);
       scene.add(pl);
       candleLights.push(pl);
     }
 
-    // Build floors
+    // Build PBR floors per room (marble, planked wood, stone, mossy conservatory, damask carpet)
     const floorGroup = new THREE.Group();
     scene.add(floorGroup);
     for (const room of MANOR_ROOMS) {
-      const palette = FLOOR_COLORS[room.floor] ?? FLOOR_COLORS.stone;
-      const tex = makeCheckerTexture(palette.a, palette.b);
       const rw = room.bounds.w * SCALE + 1;
       const rh = room.bounds.h * SCALE + 1;
-      tex.repeat.set(Math.max(1, Math.round(rw / 2)), Math.max(1, Math.round(rh / 2)));
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.08 });
-      const geo = new THREE.PlaneGeometry(rw, rh);
-      const mesh = new THREE.Mesh(geo, mat);
+      const repX = Math.max(1, rw / 3.2);
+      const repY = Math.max(1, rh / 3.2);
+      const mat =
+        room.floor === "marble"
+          ? makeFloorMaterial(pbr.marble, repX, repY, 0.06, 0.16)
+          : room.floor === "wood"
+            ? makeFloorMaterial(pbr.wood, repX, repY, 0.09, 0.06)
+            : room.floor === "conservatory"
+              ? makeFloorMaterial(pbr.conservatory, repX, repY, 0.11, 0.08)
+              : room.floor === "carpet"
+                ? makeFloorMaterial(pbr.carpet, repX, repY, 0.07, 0.02)
+                : makeFloorMaterial(pbr.stone, repX, repY, 0.12, 0.05);
+
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(rw, rh), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set((room.bounds.x + room.bounds.w / 2) * SCALE, 0, (room.bounds.y + room.bounds.h / 2) * SCALE);
+      mesh.position.set(
+        (room.bounds.x + room.bounds.w / 2) * SCALE,
+        0,
+        (room.bounds.y + room.bounds.h / 2) * SCALE,
+      );
       mesh.receiveShadow = true;
       floorGroup.add(mesh);
     }
 
-    // Ballroom crimson-gold central carpet ring
-    const carpetMat = new THREE.MeshStandardMaterial({ color: "#701d31", roughness: 0.85 });
-    const carpet = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.3, 0.03, 32), carpetMat);
+    // Ballroom damask crimson-gold central carpet ring with raised brass trim
+    const carpetMat = makeFloorMaterial(pbr.carpet, 3, 3, 0.08, 0.04);
+    carpetMat.color.set("#be4962");
+    const carpet = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 4.35, 0.04, 40), carpetMat);
     carpet.position.set(BELL_POSITION.x * SCALE, 0.02, BELL_POSITION.y * SCALE);
     carpet.scale.set(1.05, 1, 0.82);
     carpet.receiveShadow = true;
     scene.add(carpet);
 
     const trimRing = new THREE.Mesh(
-      new THREE.TorusGeometry(4.15, 0.08, 8, 40),
-      new THREE.MeshStandardMaterial({ color: "#d8b26a", roughness: 0.35, metalness: 0.7 }),
+      new THREE.TorusGeometry(4.2, 0.09, 10, 48),
+      new THREE.MeshStandardMaterial({ color: "#e0b96e", roughness: 0.28, metalness: 0.82 }),
     );
     trimRing.rotation.x = Math.PI / 2;
     trimRing.scale.set(1.05, 0.82, 1);
-    trimRing.position.set(BELL_POSITION.x * SCALE, 0.04, BELL_POSITION.y * SCALE);
+    trimRing.position.set(BELL_POSITION.x * SCALE, 0.048, BELL_POSITION.y * SCALE);
     scene.add(trimRing);
 
-    // Walls with wainscoting trim (short height on south edge for clear 3DS diorama visibility!)
-    const wallMat = new THREE.MeshStandardMaterial({ color: "#2b202b", roughness: 0.78 });
-    const capMat = new THREE.MeshStandardMaterial({ color: "#5e4033", roughness: 0.55, metalness: 0.15 });
+    // Textured Victorian walls (striped wallpaper + walnut wainscoting + baked AO gradient)
+    const capMat = new THREE.MeshStandardMaterial({
+      color: "#5b3e31",
+      bumpMap: pbr.wood.bumpMap,
+      bumpScale: 0.06,
+      roughness: 0.52,
+      metalness: 0.14,
+    });
     for (const w of WALLS) {
       const ww = w.w * SCALE;
       const wd = w.h * SCALE;
       const isSouthPerimeter = w.y >= WORLD_HEIGHT - 36;
-      const h = isSouthPerimeter ? 0.55 : WALL_H;
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, h, wd), wallMat);
+      const h = isSouthPerimeter ? 0.58 : WALL_H;
+
+      const wm = new THREE.MeshStandardMaterial({
+        map: pbr.wall.map.clone(),
+        bumpMap: pbr.wall.bumpMap.clone(),
+        bumpScale: 0.08,
+        roughnessMap: pbr.wall.roughnessMap.clone(),
+        roughness: 0.9,
+        metalness: 0.06,
+      });
+      const span = Math.max(ww, wd);
+      const repU = Math.max(1, Math.round(span / 3.2));
+      for (const t of [wm.map!, wm.bumpMap!, wm.roughnessMap!]) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.ClampToEdgeWrapping;
+        t.repeat.set(repU, 1);
+        t.needsUpdate = true;
+      }
+
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, h, wd), wm);
       wall.position.set((w.x + w.w / 2) * SCALE, h / 2, (w.y + w.h / 2) * SCALE);
       wall.castShadow = !isSouthPerimeter;
       wall.receiveShadow = true;
       scene.add(wall);
 
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.04, 0.12, wd + 0.04), capMat);
-      cap.position.set((w.x + w.w / 2) * SCALE, h + 0.06, (w.y + w.h / 2) * SCALE);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.08, 0.13, wd + 0.08), capMat);
+      cap.position.set((w.x + w.w / 2) * SCALE, h + 0.065, (w.y + w.h / 2) * SCALE);
+      cap.castShadow = !isSouthPerimeter;
       scene.add(cap);
     }
 
@@ -223,41 +309,44 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     const stationRings = new Map<string, THREE.Mesh>();
     for (const st of ERRAND_STATIONS) {
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.65, 0.88, 28),
+        new THREE.RingGeometry(0.62, 0.86, 32),
         new THREE.MeshBasicMaterial({
-          color: "#f2d38a",
+          color: "#ffd984",
           transparent: true,
           opacity: 0.85,
           side: THREE.DoubleSide,
+          depthWrite: false,
         }),
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(st.x * SCALE, 0.06, st.y * SCALE);
+      ring.position.set(st.x * SCALE, 0.058, st.y * SCALE);
       scene.add(ring);
       stationRings.set(st.id, ring);
     }
 
     // Bell halo & proximity talk ring
     const bellRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.15, 1.4, 32),
+      new THREE.RingGeometry(1.18, 1.44, 36),
       new THREE.MeshBasicMaterial({
-        color: "#ffd37a",
+        color: "#ffd984",
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.9,
         side: THREE.DoubleSide,
+        depthWrite: false,
       }),
     );
     bellRing.rotation.x = -Math.PI / 2;
-    bellRing.position.set(BELL_POSITION.x * SCALE, 0.07, BELL_POSITION.y * SCALE);
+    bellRing.position.set(BELL_POSITION.x * SCALE, 0.068, BELL_POSITION.y * SCALE);
     scene.add(bellRing);
 
     const talkRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, 0.78, 28),
+      new THREE.RingGeometry(0.6, 0.78, 32),
       new THREE.MeshBasicMaterial({
         color: "#52f2e4",
         transparent: true,
         opacity: 0.92,
         side: THREE.DoubleSide,
+        depthWrite: false,
       }),
     );
     talkRing.rotation.x = -Math.PI / 2;
@@ -265,21 +354,74 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     talkRing.visible = false;
     scene.add(talkRing);
 
-    // Dust motes
+    // Soft radial bokeh dust motes + conservatory firefly wisps
+    const prand = mulberry32(777);
     const moteGeo = new THREE.BufferGeometry();
-    const moteCount = 90;
+    const moteCount = 110;
     const motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
-      motePositions[i * 3] = Math.random() * WORLD_WIDTH * SCALE;
-      motePositions[i * 3 + 1] = 0.5 + Math.random() * 2.8;
-      motePositions[i * 3 + 2] = Math.random() * WORLD_HEIGHT * SCALE;
+      motePositions[i * 3] = prand() * WORLD_WIDTH * SCALE;
+      motePositions[i * 3 + 1] = 0.55 + prand() * 3.1;
+      motePositions[i * 3 + 2] = prand() * WORLD_HEIGHT * SCALE;
     }
     moteGeo.setAttribute("position", new THREE.BufferAttribute(motePositions, 3));
     const dust = new THREE.Points(
       moteGeo,
-      new THREE.PointsMaterial({ color: "#ffe7b0", size: 0.12, transparent: true, opacity: 0.55 }),
+      new THREE.PointsMaterial({
+        map: pbr.softGlow,
+        color: "#ffe7b0",
+        size: 0.3,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
     );
     scene.add(dust);
+
+    const fireflyGeo = new THREE.BufferGeometry();
+    const flyCount = 26;
+    const flyPos = new Float32Array(flyCount * 3);
+    const flySeeds = new Float32Array(flyCount);
+    for (let i = 0; i < flyCount; i++) {
+      flyPos[i * 3] = 11.5 + prand() * 16;
+      flyPos[i * 3 + 1] = 0.5 + prand() * 1.9;
+      flyPos[i * 3 + 2] = -9.5 + prand() * 15;
+      flySeeds[i] = prand() * Math.PI * 2;
+    }
+    fireflyGeo.setAttribute("position", new THREE.BufferAttribute(flyPos, 3));
+    const fireflies = new THREE.Points(
+      fireflyGeo,
+      new THREE.PointsMaterial({
+        map: pbr.softGlow,
+        color: "#a8ffdf",
+        size: 0.38,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    scene.add(fireflies);
+
+    // Track indoor plants for gentle foliage sway
+    const swayingPlants: Array<{ obj: THREE.Object3D; phase: number }> = [];
+
+    // Helper: place a soft contact-shadow AO decal beneath any prop
+    const addContactAO = (x: number, z: number, radiusX: number, radiusZ: number, opacity = 0.62) => {
+      const decal = new THREE.Mesh(
+        new THREE.PlaneGeometry(radiusX, radiusZ),
+        new THREE.MeshBasicMaterial({
+          map: pbr.contactAO,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+        }),
+      );
+      decal.rotation.x = -Math.PI / 2;
+      decal.position.set(x, 0.022, z);
+      scene.add(decal);
+    };
 
     // Load Blender-exported GLB assets
     const loader = new GLTFLoader();
@@ -328,13 +470,33 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       () => {
         if (disposed) return;
         assetsReady = true;
+        const propRand = mulberry32(4242);
 
-        // Place Midnight Bell Blender model
+        // Place hero Midnight Bell with raised velvet-stone plinth & contact AO
         const bellBase = modelCache.get("prop_bell.glb");
         if (bellBase) {
+          const bellX = BELL_POSITION.x * SCALE;
+          const bellZ = BELL_POSITION.y * SCALE;
+          const plinth = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.12, 1.24, 0.22, 24),
+            new THREE.MeshStandardMaterial({
+              map: pbr.marble.map,
+              bumpMap: pbr.marble.bumpMap,
+              bumpScale: 0.04,
+              color: "#766c85",
+              roughness: 0.42,
+              metalness: 0.14,
+            }),
+          );
+          plinth.position.set(bellX, 0.11, bellZ);
+          plinth.castShadow = true;
+          plinth.receiveShadow = true;
+          scene.add(plinth);
+          addContactAO(bellX, bellZ, 3.0, 3.0, 0.72);
+
           const bell = bellBase.clone(true);
-          bell.position.set(BELL_POSITION.x * SCALE, 0, BELL_POSITION.y * SCALE);
-          bell.scale.setScalar(1.05);
+          bell.position.set(bellX, 0.22, bellZ);
+          bell.scale.setScalar(1.08);
           bell.traverse((o) => {
             if (o instanceof THREE.Mesh) {
               o.castShadow = true;
@@ -344,69 +506,127 @@ export default function Manor3D({ className = "" }: { className?: string }) {
           scene.add(bell);
         }
 
-        // Place Blender manor props matching shared PROPS positions
+        // Place Blender manor props with seeded variation (never identical clones!)
         for (const p of PROPS) {
           const cx = (p.x + p.w / 2) * SCALE;
           const cz = (p.y + p.h / 2) * SCALE;
           let key = "";
           let sc = 1.0;
-          if (p.kind === "bookshelf") { key = "prop_bookshelf.glb"; sc = (p.w * SCALE) / 2.2; }
-          else if (p.kind === "plant") { key = "prop_plant.glb"; sc = 1.1; }
-          else if (p.kind === "barrel") { key = "prop_barrel.glb"; sc = 1.05; }
-          else if (p.kind === "sofa") { key = "prop_sofa.glb"; sc = 1.25; }
-          else if (p.kind === "desk" || p.kind === "table_long") { key = "prop_desk.glb"; sc = 1.2; }
-          else if (p.kind === "clock_case") { key = "prop_clock.glb"; sc = 1.35; }
+          let yawJitter = 0;
+          let leanJitter = 0;
+          if (p.kind === "bookshelf") {
+            key = "prop_bookshelf.glb";
+            sc = ((p.w * SCALE) / 2.2) * (0.96 + propRand() * 0.08);
+            yawJitter = (propRand() - 0.5) * 0.06;
+          } else if (p.kind === "plant") {
+            key = "prop_plant.glb";
+            sc = 0.96 + propRand() * 0.34;
+            yawJitter = propRand() * Math.PI * 2;
+            leanJitter = (propRand() - 0.5) * 0.06;
+          } else if (p.kind === "barrel") {
+            key = "prop_barrel.glb";
+            sc = 0.92 + propRand() * 0.26;
+            yawJitter = propRand() * Math.PI * 2;
+            leanJitter = (propRand() - 0.5) * 0.05;
+          } else if (p.kind === "sofa") {
+            key = "prop_sofa.glb";
+            sc = 1.18 + propRand() * 0.14;
+            yawJitter = (propRand() - 0.5) * 0.08;
+          } else if (p.kind === "desk" || p.kind === "table_long") {
+            key = "prop_desk.glb";
+            sc = 1.14 + propRand() * 0.14;
+            yawJitter = (propRand() - 0.5) * 0.05;
+          } else if (p.kind === "clock_case") {
+            key = "prop_clock.glb";
+            sc = 1.35;
+          }
 
           if (key && modelCache.get(key)) {
             const inst = modelCache.get(key)!.clone(true);
             inst.position.set(cx, 0, cz);
-            inst.scale.setScalar(Math.max(0.75, Math.min(1.6, sc)));
-            if (p.kind === "clock_case") inst.rotation.y = Math.PI / 2;
+            const sx = sc * (0.95 + propRand() * 0.1);
+            const sy = sc * (0.94 + propRand() * 0.14);
+            const sz = sc * (0.95 + propRand() * 0.1);
+            inst.scale.set(sx, sy, sz);
+            inst.rotation.y = (p.kind === "clock_case" ? Math.PI / 2 : 0) + yawJitter;
+            inst.rotation.z = leanJitter;
+
+            // Subtle per-instance color/roughness variation to break up copy-paste look
+            const shadeMult = 0.88 + propRand() * 0.22;
+            const hueShift = (propRand() - 0.5) * 0.04;
             inst.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.castShadow = true;
+                o.receiveShadow = true;
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                const cloned = mats.map((m) => {
+                  const nm = m.clone();
+                  if (nm instanceof THREE.MeshStandardMaterial) {
+                    nm.color.offsetHSL(hueShift, 0, (shadeMult - 1) * 0.12);
+                    nm.roughness = Math.min(0.95, Math.max(0.2, nm.roughness + (propRand() - 0.5) * 0.12));
+                  }
+                  return nm;
+                });
+                o.material = cloned.length === 1 ? cloned[0] : cloned;
+              }
+            });
+
+            scene.add(inst);
+            addContactAO(cx, cz, p.w * SCALE * 1.35, p.h * SCALE * 1.35, 0.58);
+            if (p.kind === "plant") {
+              swayingPlants.push({ obj: inst, phase: propRand() * Math.PI * 2 });
+            }
+          }
+        }
+
+        // Add glowing candelabras with flickering flame sprites & contact AO
+        const candBase = modelCache.get("prop_candelabra.glb");
+        if (candBase) {
+          const candCoords: Array<[number, number]> = [];
+          for (const st of ERRAND_STATIONS) {
+            if (st.kind === "candelabras" || st.kind === "portraits") {
+              candCoords.push([st.x * SCALE + 0.9, st.y * SCALE - 0.5]);
+            }
+          }
+          candCoords.push([14, 12], [25, 12], [14, 16], [25, 16]);
+
+          for (const [cx, cz] of candCoords) {
+            const cInst = candBase.clone(true);
+            const cs = 0.88 + propRand() * 0.14;
+            cInst.position.set(cx, 0, cz);
+            cInst.scale.setScalar(cs);
+            cInst.rotation.y = propRand() * Math.PI * 2;
+            cInst.traverse((o) => {
               if (o instanceof THREE.Mesh) {
                 o.castShadow = true;
                 o.receiveShadow = true;
               }
             });
-            scene.add(inst);
-          } else if (p.kind === "pillar") {
-            const pillar = new THREE.Mesh(
-              new THREE.BoxGeometry(p.w * SCALE, 2.2, p.h * SCALE),
-              new THREE.MeshStandardMaterial({ color: "#5e5670", roughness: 0.5 }),
-            );
-            pillar.position.set(cx, 1.1, cz);
-            pillar.castShadow = true;
-            scene.add(pillar);
-          }
-        }
-
-        // Add glowing candelabras near key errand / ballroom corners
-        const candBase = modelCache.get("prop_candelabra.glb");
-        if (candBase) {
-          for (const st of ERRAND_STATIONS) {
-            if (st.kind === "candelabras" || st.kind === "portraits") {
-              const cInst = candBase.clone(true);
-              cInst.position.set(st.x * SCALE + 0.9, 0, st.y * SCALE - 0.5);
-              cInst.scale.setScalar(0.95);
-              scene.add(cInst);
-            }
-          }
-          for (const pos of [
-            [14, 12],
-            [25, 12],
-            [14, 16],
-            [25, 16],
-          ]) {
-            const cInst = candBase.clone(true);
-            cInst.position.set(pos[0], 0, pos[1]);
-            cInst.scale.setScalar(0.9);
             scene.add(cInst);
+            addContactAO(cx, cz, 1.05, 1.05, 0.52);
+
+            // Soft additive flame halo above candelabra so bloom catches it naturally
+            const flame = new THREE.Sprite(
+              new THREE.SpriteMaterial({
+                map: pbr.softGlow,
+                color: "#ffc86b",
+                transparent: true,
+                opacity: 0.9,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+              }),
+            );
+            const baseY = 1.62 * cs;
+            flame.position.set(cx, baseY, cz);
+            flame.scale.set(0.92, 1.08, 1);
+            scene.add(flame);
+            flameSprites.push({ sprite: flame, phase: propRand() * Math.PI * 2, baseY });
           }
         }
       },
     );
 
-    // Helper: assemble & palette-tint a 3DS guest from Blender GLB parts
+    // Helper: assemble & palette-tint a 3DS guest with grounded contact shadow AO
     const buildGuestModel = (appearance: Appearance, eliminated: boolean): THREE.Group => {
       const group = new THREE.Group();
       const pal = getPalette(appearance.paletteId);
@@ -417,6 +637,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         obj.traverse((child) => {
           if (!(child instanceof THREE.Mesh)) return;
           child.castShadow = true;
+          child.receiveShadow = true;
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           const cloned = mats.map((m) => {
             const nm = m.clone();
@@ -441,12 +662,12 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         applyTint(body);
         group.add(body);
       } else {
-        // Temporary simple stand-in while GLBs stream in
         const cyl = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.36, 1.0, 10),
-          new THREE.MeshStandardMaterial({ color: pal.coat }),
+          new THREE.CylinderGeometry(0.28, 0.36, 1.0, 12),
+          new THREE.MeshStandardMaterial({ color: pal.coat, roughness: 0.65 }),
         );
         cyl.position.y = 0.5;
+        cyl.castShadow = true;
         group.add(cyl);
       }
 
@@ -470,7 +691,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       return group;
     };
 
-    // Networking & movement state
+    // Networking, movement & camera zoom/inspection controls
     const interpolator = new SnapshotInterpolator();
     const predictor = new MovementPredictor();
     const guestNodes = new Map<string, Guest3DNode>();
@@ -478,17 +699,29 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     let lastInputSend = 0;
     let lastRoomId = "";
     let cameraSnapped = false;
+    let zoomFactor = 1.0; // wheel zoom: 0.52 (tight close-up) to 1.45 (wide establishing view)
 
     const onKeyDown = (e: KeyboardEvent) => {
-      keys.add(e.key.toLowerCase());
+      const k = e.key.toLowerCase();
+      const tag = document.activeElement?.tagName;
+      if (k === "c" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+        zoomFactor = zoomFactor < 0.8 ? 1.25 : 0.6;
+        return;
+      }
+      keys.add(k);
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.delete(e.key.toLowerCase());
     };
     const onBlur = () => keys.clear();
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomFactor = Math.min(1.45, Math.max(0.52, zoomFactor + e.deltaY * 0.0008));
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
     // Click any 3D guest sprite to open Pokemon-style dialogue!
     const raycaster = new THREE.Raycaster();
@@ -526,12 +759,14 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     const existing = useGameStore.getState().latestSnapshot;
     if (existing) handleSnap(existing);
 
-    // Resize observer so split-screen resizing stays razor sharp
+    // Resize observer keeps renderer + composer + bloom crisp across split-screen resizing
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth || 800;
       const h = Math.max(1, container.clientHeight || 560);
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     };
@@ -551,8 +786,11 @@ export default function Manor3D({ className = "" }: { className?: string }) {
 
       const state = useGameStore.getState();
       const room = state.room;
+      envCtrl.update(now, state.reducedEffects);
+
       if (!room) {
-        renderer.render(scene, camera);
+        if (state.reducedEffects) renderer.render(scene, camera);
+        else composer.render();
         return;
       }
 
@@ -612,7 +850,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
       }
 
-      // Update guests
+      // Update guests with contact shadow AO discs
       const sampled = interpolator.sample(Date.now());
       const validIds = new Set<string>();
       const localId = state.playerId;
@@ -627,8 +865,23 @@ export default function Manor3D({ className = "" }: { className?: string }) {
           const root = new THREE.Group();
           const modelGroup = buildGuestModel(p.appearance, p.eliminated);
           root.add(modelGroup);
+
+          // Grounded radial contact shadow beneath every guest character
+          const shadowAO = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.38, 1.38),
+            new THREE.MeshBasicMaterial({
+              map: pbr.contactAO,
+              transparent: true,
+              opacity: p.eliminated ? 0.25 : 0.72,
+              depthWrite: false,
+            }),
+          );
+          shadowAO.rotation.x = -Math.PI / 2;
+          shadowAO.position.y = 0.035;
+          root.add(shadowAO);
+
           const label = makeLabelSprite(p.name, isLocal);
-          label.position.set(0, 2.38, 0);
+          label.position.set(0, 2.42, 0);
           root.add(label);
           scene.add(root);
           node = { root, modelGroup, label, labelText: p.name, appearanceKey: desiredKey, yaw: 0 };
@@ -658,7 +911,6 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         const wz = py * SCALE;
         node.root.position.set(wx, 0, wz);
 
-        // Smooth 3DS rotation facing
         const targetYaw = dirToYaw(pdir);
         let diff = targetYaw - node.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -666,7 +918,6 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         node.yaw += diff * 0.22;
         node.modelGroup.rotation.y = node.yaw;
 
-        // Playful Nintendo 3DS bob / waddle animations
         if (anim === "walk") {
           node.modelGroup.position.y = Math.abs(Math.sin(now * 0.012)) * 0.14;
           node.modelGroup.rotation.z = Math.sin(now * 0.012) * 0.07;
@@ -680,23 +931,26 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
 
         if (isLocal) {
-          // Follow camera smoothly from tilted 3DS diorama angle
           let shakeX = 0;
           let shakeZ = 0;
           if (state.bellShakeAt > 0 && Date.now() - state.bellShakeAt < 500) {
             shakeX = (Math.random() - 0.5) * 0.35;
             shakeZ = (Math.random() - 0.5) * 0.35;
           }
-          const camOffsetY = room.phase === "lobby" ? 7.2 : 10.5;
-          const camOffsetZ = room.phase === "lobby" ? 8.6 : 11.8;
-          targetCamPos.set(wx + shakeX, camOffsetY, wz + camOffsetZ + shakeZ);
+          const baseY = room.phase === "lobby" ? 7.4 : 10.6;
+          const baseZ = room.phase === "lobby" ? 8.8 : 12.2;
+          targetCamPos.set(
+            wx + shakeX,
+            baseY * zoomFactor,
+            wz + baseZ * zoomFactor + shakeZ,
+          );
           if (!cameraSnapped && predictor.initialized) {
             camera.position.copy(targetCamPos);
             cameraSnapped = true;
           } else {
             camera.position.lerp(targetCamPos, 0.1);
           }
-          lookTarget.set(wx, 0.65, wz - 0.5);
+          lookTarget.set(wx, 0.72, wz - 0.8);
           camera.lookAt(lookTarget);
 
           const roomId = getRoomAt(px, py);
@@ -705,9 +959,13 @@ export default function Manor3D({ className = "" }: { className?: string }) {
             state.setCurrentRoomId(roomId);
           }
 
-          // Proximity detection for Guest Talk / Bell / Errands
           if (room.phase === "roam" && !p.eliminated && p.role === "player") {
-            type Candidate = { dist: number; wx: number; wz: number; prompt: NonNullable<typeof state.nearbyPrompt> };
+            type Candidate = {
+              dist: number;
+              wx: number;
+              wz: number;
+              prompt: NonNullable<typeof state.nearbyPrompt>;
+            };
             let best: Candidate | null = null;
 
             for (const other of room.players) {
@@ -762,8 +1020,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
             if (best && best.prompt.kind === "guest") {
               talkRing.visible = true;
               talkRing.position.set(best.wx, 0.09, best.wz);
-              const s = 1 + Math.sin(now * 0.008) * 0.08;
-              talkRing.scale.setScalar(s);
+              talkRing.scale.setScalar(1 + Math.sin(now * 0.008) * 0.08);
             } else {
               talkRing.visible = false;
             }
@@ -774,7 +1031,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
       }
 
-      // Prune left players
+      // Prune departed players
       for (const [id, node] of Array.from(guestNodes.entries())) {
         if (!validIds.has(id)) {
           scene.remove(node.root);
@@ -782,7 +1039,8 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
       }
 
-      // Animate station rings, bell ring, candles & dust
+      // Animate rings, gentle plant sway, candle flicker, dust motes & fireflies
+      const tSec = now * 0.001;
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
       for (const st of ERRAND_STATIONS) {
         const ring = stationRings.get(st.id);
@@ -790,23 +1048,45 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         ring.visible = room.phase === "roam";
         const mat = ring.material as THREE.MeshBasicMaterial;
         const done = room.myCompletedErrands.includes(st.id);
-        mat.color.set(done ? "#51d5a4" : "#f2d38a");
+        mat.color.set(done ? "#51d5a4" : "#ffd984");
         mat.opacity = done ? 0.55 : 0.45 + pulse * 0.45;
       }
       bellRing.visible = room.phase === "roam";
       bellRing.scale.setScalar(0.95 + pulse * 0.12);
 
-      dust.visible = !state.reducedEffects;
-      if (dust.visible) {
-        dust.rotation.y = now * 0.00003;
-      }
-      for (let i = 0; i < candleLights.length; i++) {
-        candleLights[i].intensity = state.reducedEffects
-          ? 1.9
-          : 1.9 + Math.sin(now * 0.007 + i * 1.4) * 0.3;
+      for (const pl of swayingPlants) {
+        pl.obj.rotation.x = state.reducedEffects
+          ? 0
+          : Math.sin(tSec * 1.4 + pl.phase) * 0.022;
       }
 
-      renderer.render(scene, camera);
+      dust.visible = !state.reducedEffects;
+      fireflies.visible = !state.reducedEffects;
+      if (!state.reducedEffects) {
+        dust.rotation.y = now * 0.000025;
+        const fp = fireflyGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < flyCount; i++) {
+          fp.setY(i, 0.8 + Math.sin(tSec * 1.1 + flySeeds[i]) * 0.45);
+        }
+        fp.needsUpdate = true;
+      }
+
+      for (let i = 0; i < candleLights.length; i++) {
+        candleLights[i].intensity = state.reducedEffects
+          ? 2.15
+          : 2.15 + Math.sin(now * 0.007 + i * 1.4) * 0.34;
+      }
+      for (const fs of flameSprites) {
+        const flick = state.reducedEffects ? 1 : 0.92 + Math.sin(now * 0.015 + fs.phase) * 0.16;
+        fs.sprite.scale.set(0.9 * flick, 1.08 * flick, 1);
+        fs.sprite.position.y = fs.baseY + (state.reducedEffects ? 0 : Math.sin(now * 0.011 + fs.phase) * 0.025);
+      }
+
+      if (state.reducedEffects) {
+        renderer.render(scene, camera);
+      } else {
+        composer.render();
+      }
     };
 
     rafId = requestAnimationFrame(animate);
@@ -819,7 +1099,11 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      renderer.domElement.removeEventListener("wheel", onWheel);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      envCtrl.dispose();
+      pbr.dispose();
+      composer.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
