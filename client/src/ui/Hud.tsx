@@ -17,6 +17,7 @@ export function RoamHud({
   onSwitchToChat,
   onAction,
   onHostCallMeeting,
+  onLeave,
 }: {
   room: PublicRoom;
   isHost: boolean;
@@ -25,6 +26,7 @@ export function RoamHud({
   onSwitchToChat: () => void;
   onAction: () => void;
   onHostCallMeeting: () => void;
+  onLeave: () => void;
 }) {
   const currentRoomId = useGameStore((s) => s.currentRoomId);
   const nearbyPrompt = useGameStore((s) => s.nearbyPrompt);
@@ -111,6 +113,14 @@ export function RoamHud({
               onClick={onHostCallMeeting}
             >
               <Vote size={12} /> CALL TABLE
+            </button>
+          )}
+          <button type="button" className="hud-mini-btn hud-vote-btn" onClick={onHostCallMeeting}>
+            <Vote size={12} /> REQUEST VOTE
+          </button>
+          {isHost && (
+            <button type="button" className="hud-mini-btn hud-leave-btn" onClick={onLeave}>
+              LEAVE GAME
             </button>
           )}
         </div>

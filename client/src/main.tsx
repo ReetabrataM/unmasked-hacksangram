@@ -408,6 +408,7 @@ function App() {
                 onHostCallMeeting={() =>
                   socket.emit("game:beginVote", { code: room.code })
                 }
+                onLeave={handleLeave}
               />
               <Joystick
                 actionLabel={
