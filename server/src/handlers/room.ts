@@ -58,6 +58,26 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       return;
     }
     const { room, host, token } = createRoom(parsed.data.name);
+    // Keep the undercover identity in the lobby roster from the moment the room opens.
+    // The public projection still hides `isAI` until reveal.
+    const lobbyAIName = pickAINames(1, [host.name])[0];
+    room.players.push({
+      id: generateId("p_"),
+      name: lobbyAIName,
+      isAI: true,
+      ready: true,
+      connected: true,
+      eliminated: false,
+      role: "player",
+      specialRole: "none",
+      powerUsed: false,
+      whisperBudget: 2,
+      appearance: randomAppearance(
+        room.players.map((p) => appearanceKey(p.appearance)),
+      ),
+      bellUsed: false,
+      completedErrands: [],
+    });
     ctx.store.set(room.code, room);
     ctx.world.spawnAll(room, "foyer");
     ctx.bindSocket(socket, room.code, host.id);
@@ -236,6 +256,7 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       room.storyStarter = formatPrompt.storyStarter;
     }
 
+    const lobbyAIPlayers = room.players.filter((p) => p.isAI);
     const humans = room.players.filter((p) => !p.isAI);
     const effectiveAiCount = room.aiCount === 2 && humans.length >= 3 ? 2 : 1;
     room.aiCount = effectiveAiCount;
@@ -248,10 +269,14 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
 
     assignSpecialRoles(room);
 
-    const aiNames = pickAINames(
-      effectiveAiCount,
-      room.players.map((p) => p.name),
-    );
+    const aiNames = [
+      ...lobbyAIPlayers.slice(0, effectiveAiCount).map((p) => p.name),
+      ...pickAINames(
+        Math.max(0, effectiveAiCount - lobbyAIPlayers.length),
+        room.players.map((p) => p.name),
+      ),
+    ];
+    room.players = humans;
     room.aiIds = [];
     room.aiObjectives = [];
     room.aiTimeline = [];
@@ -262,6 +287,7 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     room.whispers = [];
 
     for (const name of aiNames) {
+      const existingLobbyAI = lobbyAIPlayers.find((p) => p.name === name);
       const aiId = generateId("p_");
       room.aiIds.push(aiId);
       room.aiSuspicion[aiId] = 0;
@@ -283,9 +309,11 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
         specialRole: "none",
         powerUsed: false,
         whisperBudget: 2,
-        appearance: randomAppearance(
-          room.players.map((p) => appearanceKey(p.appearance)),
-        ),
+        appearance:
+          existingLobbyAI?.appearance ??
+          randomAppearance(
+            room.players.map((p) => appearanceKey(p.appearance)),
+          ),
         bellUsed: false,
         completedErrands: [],
       });

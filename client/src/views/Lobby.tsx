@@ -32,17 +32,16 @@ import { renderPortraitDataUrl } from "../game/sprites/SpriteFactory";
 
 const Manor3D = React.lazy(() => import("../game3d/Manor3D"));
 
-// Cool "signal" palette shared by lobby seats, roster, chat bubbles and vote cards.
 const colors = [
-  "#8ea6ff",
-  "#5cc8ff",
-  "#b39dff",
-  "#6c8cff",
-  "#77d9ff",
-  "#a78bfa",
-  "#7c9bff",
-  "#5ad1f0",
-  "#c4b5fd",
+  "#ff4e5c",
+  "#54c7ff",
+  "#ad86ff",
+  "#f5b64c",
+  "#51d5a4",
+  "#ff8f58",
+  "#f472b6",
+  "#a3e635",
+  "#38bdf8",
 ];
 
 const CATEGORIES = ["any", "ethics", "tech", "culture", "hypothetical", "desi", "bangla"];
@@ -203,7 +202,7 @@ export function LobbyView({
                   })
                 }
               >
-                Launch daily challenge <ArrowRight size={15} />
+                LAUNCH DAILY CHALLENGE <ArrowRight size={15} />
               </button>
             )}
           </div>
@@ -292,7 +291,7 @@ export function LobbyView({
             <span className={p.connected ? "online" : "offline"} />
           </div>
         ))}
-        {room.players.length < 8 && (
+        {room.players.length < 9 && (
           <button
             type="button"
             className="playercard invite-slot"
@@ -303,8 +302,8 @@ export function LobbyView({
               <Plus size={20} />
             </div>
             <div>
-              <b>Invite players</b>
-              <small>Copy invite link</small>
+              <b>INVITE PLAYERS</b>
+              <small>COPY INVITE LINK</small>
             </div>
           </button>
         )}
@@ -515,7 +514,7 @@ export function LobbyView({
               })
             }
           >
-            {room.players.length === 1 ? "Start solo hunt" : "Start the hunt"}{" "}
+            {room.players.length === 2 ? "START SOLO HUNT" : "START THE HUNT"}{" "}
             <ArrowRight size={17} />
           </button>
         ) : (
@@ -527,9 +526,9 @@ export function LobbyView({
             <Shield size={16} />
           </button>
         )}
-        <span>{room.players.length}/8 INVESTIGATORS CONNECTED</span>
+        <span>{room.players.length} INVESTIGATORS CONNECTED</span>
         <button className="ghost" onClick={onLeave}>
-          Leave
+          LEAVE
         </button>
       </div>
 
