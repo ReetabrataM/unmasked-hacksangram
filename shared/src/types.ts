@@ -18,6 +18,8 @@ export type SpecialRole = "none" | "mole" | "detective" | "silencer" | "spotligh
 
 export type GameMode = "classic" | "undercover";
 
+export type ExperienceMode = "manor" | "chat";
+
 export type LanguagePack = "english" | "hinglish" | "banglish";
 
 export type RoundFormat =
@@ -249,6 +251,7 @@ export type Room = {
   aiTimeline: TimelineEntry[];
   mimicTargetId: string | null;
   mode: GameMode;
+  experience: ExperienceMode;
   language: LanguagePack;
   roundFormat: RoundFormat;
   rotateRounds: boolean;
@@ -294,6 +297,7 @@ export type PublicRoom = {
   round: number;
   hostId: string;
   mode: GameMode;
+  experience: ExperienceMode;
   language: LanguagePack;
   roundFormat: RoundFormat;
   rotateRounds: boolean;

@@ -95,6 +95,7 @@ export function createRoom(hostName: string): {
     aiTimeline: [],
     mimicTargetId: null,
     mode: "classic",
+    experience: "manor",
     language: "english",
     roundFormat: "free_chat",
     rotateRounds: true,

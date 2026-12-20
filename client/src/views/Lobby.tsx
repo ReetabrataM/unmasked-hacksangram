@@ -16,6 +16,7 @@ import type {
   Appearance,
   DailyChallenge,
   Difficulty,
+  ExperienceMode,
   GameMode,
   LanguagePack,
   LeaderboardEntry,
@@ -81,6 +82,7 @@ export function LobbyView({
   const [difficulty, setDifficulty] = useState<Difficulty>(room.difficulty || "normal");
   const [aiCount, setAiCount] = useState<1 | 2>(room.aiCount || 1);
   const [mode, setMode] = useState<GameMode>(room.mode || "classic");
+  const [experience, setExperience] = useState<ExperienceMode>(room.experience || "manor");
   const [language, setLanguage] = useState<LanguagePack>(room.language || "english");
   const [roundFormat, setRoundFormat] = useState<RoundFormat>(room.roundFormat || "free_chat");
   const [rotateRounds, setRotateRounds] = useState<boolean>(room.rotateRounds ?? true);
@@ -115,6 +117,10 @@ export function LobbyView({
   const applySettings = (patch: Record<string, unknown>) => {
     socket.emit("room:settings", { code: room.code, ...patch });
   };
+
+  useEffect(() => {
+    if (room.experience) setExperience(room.experience);
+  }, [room.experience]);
 
   return (
     <div className="lobby">
@@ -224,6 +230,52 @@ export function LobbyView({
         </div>
       )}
 
+      {/* Starting Game Version Picker: 3D Manor Mode vs Chat Mode */}
+      <div className="experience-picker" role="group" aria-label="Choose starting game version">
+        <button
+          type="button"
+          className={`exp-card ${experience === "manor" ? "active" : ""}`}
+          disabled={!isHost}
+          onClick={() => {
+            setExperience("manor");
+            applySettings({ experience: "manor" });
+          }}
+        >
+          <span className="exp-badge">
+            <Box size={13} /> 3D MANOR MODE
+          </span>
+          <b>Blackwood Manor (Current)</b>
+          <small>
+            Walk the 3DS-style manor, complete errands, ring the Midnight Bell,
+            and chat live in the right-hand room feed.
+          </small>
+        </button>
+        <button
+          type="button"
+          className={`exp-card ${experience === "chat" ? "active" : ""}`}
+          disabled={!isHost}
+          onClick={() => {
+            setExperience("chat");
+            applySettings({ experience: "chat" });
+          }}
+        >
+          <span className="exp-badge exp-badge-chat">
+            <Sparkles size={13} /> CHAT MODE
+          </span>
+          <b>Classic Debate Room</b>
+          <small>
+            Jump straight into fast-paced text debate with whispers, accusation
+            points, powers & voting. Switch to Manor anytime.
+          </small>
+        </button>
+      </div>
+      <p className="exp-hint">
+        {isHost
+          ? "Pick the starting mode for this room. Players can switch freely between Manor Mode and Chat Mode anytime with all chat preserved."
+          : `Host selected ${experience === "chat" ? "Chat Mode" : "3D Manor Mode"}. You can switch freely once the match begins with all chat preserved.`}
+      </p>
+
+      {experience === "manor" && (
       <div className="foyer-stage">
         {renderMode === "3d" ? (
           <Suspense fallback={<GameCanvas />}>
@@ -258,6 +310,7 @@ export function LobbyView({
           </button>
         </div>
       </div>
+      )}
 
       {showCustomize && me && (
         <CustomizeMask
@@ -503,6 +556,7 @@ export function LobbyView({
                 difficulty,
                 aiCount,
                 mode,
+                experience,
                 language,
                 roundFormat,
                 rotateRounds,

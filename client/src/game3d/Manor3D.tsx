@@ -710,7 +710,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       raycaster.setFromCamera(pointer, camera);
 
       const st = useGameStore.getState();
-      if (st.room?.phase !== "roam") return;
+      if (st.room?.phase !== "roam" && st.room?.phase !== "discussion") return;
 
       for (const [id, node] of guestNodes.entries()) {
         if (id === st.playerId) continue;
@@ -788,7 +788,8 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       }
 
       const canMove =
-        (room.phase === "lobby" || room.phase === "roam") && !state.inputPaused;
+        (room.phase === "lobby" || room.phase === "roam" || room.phase === "discussion") &&
+        !state.inputPaused;
       const activeTag = document.activeElement?.tagName;
       const typingInInput =
         activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
@@ -1012,7 +1013,11 @@ export default function Manor3D({ className = "" }: { className?: string }) {
             state.setCurrentRoomId(roomId);
           }
 
-          if (room.phase === "roam" && !p.eliminated && p.role === "player") {
+          if (
+            (room.phase === "roam" || room.phase === "discussion") &&
+            !p.eliminated &&
+            p.role === "player"
+          ) {
             type Candidate = {
               dist: number;
               wx: number;
@@ -1036,7 +1041,10 @@ export default function Manor3D({ className = "" }: { className?: string }) {
               }
             }
 
-            const bellDist = Math.hypot(BELL_POSITION.x - px, BELL_POSITION.y - py);
+            const bellDist =
+              room.phase === "roam"
+                ? Math.hypot(BELL_POSITION.x - px, BELL_POSITION.y - py)
+                : Infinity;
             if (bellDist <= BELL_POSITION.radius + 14 && (!best || bellDist < best.dist)) {
               const cd = Math.ceil(Math.max(0, room.bellCooldownUntil - Date.now()) / 1000);
               const canRing = !room.myBellUsed && cd <= 0;
@@ -1056,16 +1064,18 @@ export default function Manor3D({ className = "" }: { className?: string }) {
               };
             }
 
-            for (const st of ERRAND_STATIONS) {
-              if (room.myCompletedErrands.includes(st.id)) continue;
-              const d = Math.hypot(st.x - px, st.y - py);
-              if (d <= st.radius + 16 && (!best || d < best.dist)) {
-                best = {
-                  dist: d,
-                  wx: st.x * SCALE,
-                  wz: st.y * SCALE,
-                  prompt: { kind: "errand", station: st },
-                };
+            if (room.phase === "roam") {
+              for (const st of ERRAND_STATIONS) {
+                if (room.myCompletedErrands.includes(st.id)) continue;
+                const d = Math.hypot(st.x - px, st.y - py);
+                if (d <= st.radius + 16 && (!best || d < best.dist)) {
+                  best = {
+                    dist: d,
+                    wx: st.x * SCALE,
+                    wz: st.y * SCALE,
+                    prompt: { kind: "errand", station: st },
+                  };
+                }
               }
             }
 

@@ -22,7 +22,7 @@ export function registerWorldHandlers(
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
     if (!room) return;
-    if (room.phase !== "lobby" && room.phase !== "roam") return;
+    if (room.phase !== "lobby" && room.phase !== "roam" && room.phase !== "discussion") return;
 
     ctx.world.setInput(
       room,

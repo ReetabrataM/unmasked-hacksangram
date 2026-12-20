@@ -1,6 +1,7 @@
 import type { Appearance } from "./appearance.js";
 import type {
   Difficulty,
+  ExperienceMode,
   GameMode,
   Interrogation,
   LanguagePack,
@@ -22,6 +23,7 @@ export type RoomSettingsPayload = {
   difficulty?: Difficulty;
   aiCount?: 1 | 2;
   mode?: GameMode;
+  experience?: ExperienceMode;
   language?: LanguagePack;
   roundFormat?: RoundFormat;
   rotateRounds?: boolean;

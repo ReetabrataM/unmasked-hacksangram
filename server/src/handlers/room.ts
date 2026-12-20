@@ -39,6 +39,7 @@ function applySettingsToRoom(
   if (data.difficulty) room.difficulty = data.difficulty as typeof room.difficulty;
   if (data.aiCount) room.aiCount = data.aiCount as 1 | 2;
   if (data.mode) room.mode = data.mode as typeof room.mode;
+  if (data.experience) room.experience = data.experience as typeof room.experience;
   if (data.language) room.language = data.language as typeof room.language;
   if (data.roundFormat) room.roundFormat = data.roundFormat as typeof room.roundFormat;
   if (typeof data.rotateRounds === "boolean") room.rotateRounds = data.rotateRounds;
@@ -320,7 +321,15 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     }
 
     room.startedAt = Date.now();
-    ctx.startIntro(room);
+    if (room.experience === "chat") {
+      ctx.startMeeting(
+        room,
+        "host",
+        "Chat Mode started — you can switch to 3D Manor anytime with all chat preserved.",
+      );
+    } else {
+      ctx.startIntro(room);
+    }
   });
 
   socket.on("room:rematch", (raw) => {

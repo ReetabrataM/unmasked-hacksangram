@@ -22,10 +22,12 @@ export function RoomChatSidebar({
   room,
   playerId,
   typingIds,
+  onSwitchToChat,
 }: {
   room: PublicRoom;
   playerId: string;
   typingIds: string[];
+  onSwitchToChat?: () => void;
 }) {
   const [tab, setTab] = useState<"room" | "whispers">("room");
   const [text, setText] = useState("");
@@ -86,9 +88,21 @@ export function RoomChatSidebar({
             <MessageSquare size={15} /> Private Room Chat
           </h3>
         </div>
-        <span className="sidebar-count">
-          <Users size={12} /> {room.players.length}
-        </span>
+        <div className="sidebar-head-actions">
+          {onSwitchToChat && (
+            <button
+              type="button"
+              className="sidebar-expand-btn"
+              onClick={onSwitchToChat}
+              title="Open full Chat Mode with all chat history"
+            >
+              CHAT VIEW
+            </button>
+          )}
+          <span className="sidebar-count">
+            <Users size={12} /> {room.players.length}
+          </span>
+        </div>
       </div>
 
       {/* Quick guest row — click any portrait to open RPG dialogue box */}

@@ -14,6 +14,7 @@ export function RoamHud({
   isHost,
   renderMode,
   onToggleRenderMode,
+  onSwitchToChat,
   onAction,
   onHostCallMeeting,
 }: {
@@ -21,6 +22,7 @@ export function RoamHud({
   isHost: boolean;
   renderMode: "3d" | "2d";
   onToggleRenderMode: () => void;
+  onSwitchToChat: () => void;
   onAction: () => void;
   onHostCallMeeting: () => void;
 }) {
@@ -78,6 +80,14 @@ export function RoamHud({
           )}
         </div>
         <div className="hud-actions-mini">
+          <button
+            type="button"
+            className="hud-mini-btn switch-mode-btn"
+            onClick={onSwitchToChat}
+            title="Switch to full Chat Mode with all previous messages preserved"
+          >
+            <MessageSquare size={12} /> CHAT MODE
+          </button>
           <button
             type="button"
             className="hud-mini-btn view-mode-toggle"

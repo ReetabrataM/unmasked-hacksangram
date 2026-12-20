@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  Box,
   BrainCircuit,
   Clock,
   Crosshair,
@@ -107,6 +108,7 @@ export function GameView({
   onClearPrompt,
   powerResult,
   onClearPowerResult,
+  onSwitchToManor,
   error,
 }: {
   room: PublicRoom;
@@ -118,6 +120,7 @@ export function GameView({
   onClearPrompt: () => void;
   powerResult: PowerResult | null;
   onClearPowerResult: () => void;
+  onSwitchToManor?: () => void;
   error: string;
 }) {
   const [text, setText] = useState("");
@@ -227,8 +230,10 @@ export function GameView({
     if (!isUrgent) lastHeartbeatSec.current = null;
   }, [isUrgent, remainingSec]);
 
+  const isChatOpen = room.phase === "discussion" || room.phase === "roam";
+
   const emitTypingState = (val: string) => {
-    if (isSpectator || isMuted || isDefenseLocked || (room.phase !== "discussion" && room.phase !== "defense")) return;
+    if (isSpectator || isMuted || isDefenseLocked || (!isChatOpen && room.phase !== "defense")) return;
     socket.emit("player:typing", {
       code: room.code,
       typing: val.trim().length > 0,
@@ -286,7 +291,7 @@ export function GameView({
   };
 
   const pointAt = (targetId: string) => {
-    if (isSpectator || room.phase !== "discussion" || targetId === playerId) return;
+    if (isSpectator || !isChatOpen || targetId === playerId) return;
     playPoint();
     socket.emit("game:point", { code: room.code, targetId });
   };
@@ -368,18 +373,30 @@ export function GameView({
             ROUND {room.round} // {ROUND_FORMAT_LABELS[room.roundFormat]}
           </span>
           <h2 className={room.phase === "reveal" ? "glitch-text" : ""}>
-            {room.phase === "discussion"
-              ? "THE TABLE"
-              : room.phase === "defense"
-                ? "DEFENSE STAND"
-                : room.phase === "voting"
-                  ? room.runoffIds?.length
-                    ? "RUNOFF VOTE"
-                    : "WHO IS NOT HUMAN?"
-                  : "THE MASK COMES OFF"}
+            {room.phase === "roam"
+              ? "CHAT MODE"
+              : room.phase === "discussion"
+                ? "THE TABLE"
+                : room.phase === "defense"
+                  ? "DEFENSE STAND"
+                  : room.phase === "voting"
+                    ? room.runoffIds?.length
+                      ? "RUNOFF VOTE"
+                      : "WHO IS NOT HUMAN?"
+                    : "THE MASK COMES OFF"}
           </h2>
         </div>
         <div className="phase">
+          {onSwitchToManor && isChatOpen && (
+            <button
+              type="button"
+              className="invite-header-btn manor-switch-btn"
+              onClick={onSwitchToManor}
+              title="Switch to 3D Blackwood Manor with all previous chat preserved on the right"
+            >
+              <Box size={13} /> MANOR MODE
+            </button>
+          )}
           <button
             type="button"
             className="invite-header-btn"
@@ -394,13 +411,15 @@ export function GameView({
             </span>
           )}
           <small>
-            {room.phase === "discussion"
-              ? "DISCUSSION"
-              : room.phase === "defense"
-                ? "20S SPEECH"
-                : room.phase === "voting"
-                  ? "DECISION"
-                  : "CASE CLOSED"}
+            {room.phase === "roam"
+              ? "LIVE ROOM CHAT"
+              : room.phase === "discussion"
+                ? "DISCUSSION"
+                : room.phase === "defense"
+                  ? "20S SPEECH"
+                  : room.phase === "voting"
+                    ? "DECISION"
+                    : "CASE CLOSED"}
           </small>
         </div>
       </header>
@@ -497,7 +516,7 @@ export function GameView({
                     {!p.connected && <small className="offline-tag">OFF</small>}
                   </div>
                 </div>
-                {room.phase === "discussion" &&
+                {isChatOpen &&
                   !isSpectator &&
                   p.id !== playerId &&
                   !p.eliminated &&
@@ -621,7 +640,7 @@ export function GameView({
             </section>
           )}
 
-          {activePrompt && !isSpectator && room.phase === "discussion" && (
+          {activePrompt && !isSpectator && isChatOpen && (
             <form
               className="interrogate-inbox"
               onSubmit={submitInterrogationAnswer}
@@ -772,10 +791,10 @@ export function GameView({
             <div ref={chatEndRef} />
           </div>
 
-          {(room.phase === "discussion" || room.phase === "defense") &&
+          {(isChatOpen || room.phase === "defense") &&
             !isSpectator && (
               <>
-                {(room.phase === "discussion" ||
+                {(isChatOpen ||
             room.phase === "defense" ||
             room.phase === "voting") && (
             <AlibiBoard
@@ -785,7 +804,7 @@ export function GameView({
             />
           )}
 
-          {room.phase === "discussion" && (
+          {isChatOpen && (
                   <div className="chattools">
                     <div className="toolhead">
                       <span>
@@ -916,7 +935,7 @@ export function GameView({
                   </button>
                 </form>
 
-                {(room.phase === "discussion" ||
+                {(isChatOpen ||
             room.phase === "defense" ||
             room.phase === "voting") && (
             <AlibiBoard
@@ -926,7 +945,7 @@ export function GameView({
             />
           )}
 
-          {room.phase === "discussion" && (
+          {isChatOpen && (
                   <form
                     className="interrogate"
                     onSubmit={(e) => {
@@ -980,7 +999,7 @@ export function GameView({
               : room.caseIntro.title}
           </h3>
           <p>
-            {room.phase === "discussion"
+            {isChatOpen
               ? "Point at suspects, whisper allies, and trigger your one-time power wisely."
               : room.phase === "defense"
                 ? "Listen closely — top suspects get 20s to plead their case."
@@ -989,7 +1008,7 @@ export function GameView({
                   : "Case closed. Inspect the suspicion timeline and share the verdict."}
           </p>
 
-          {(room.phase === "discussion" ||
+          {(isChatOpen ||
             room.phase === "defense" ||
             room.phase === "voting") && (
             <AlibiBoard
@@ -999,7 +1018,7 @@ export function GameView({
             />
           )}
 
-          {room.phase === "discussion" && (
+          {isChatOpen && (
             <div className="sideops">
               <div className="sideops-title">
                 SIDE OPS <small>OPTIONAL CHALLENGES</small>
@@ -1035,7 +1054,7 @@ export function GameView({
             </div>
           )}
 
-          {(room.phase === "discussion" || room.phase === "defense") &&
+          {(isChatOpen || room.phase === "defense") &&
             isHost && (
               <button
                 type="button"
@@ -1044,7 +1063,7 @@ export function GameView({
                   socket.emit("game:beginVote", { code: room.code })
                 }
               >
-                {room.phase === "discussion"
+                {isChatOpen
                   ? "NEXT: DEFENSE / VOTE"
                   : "OPEN FINAL VOTE"}{" "}
                 <Vote size={15} />

@@ -37,6 +37,7 @@ export function publicRoom(r: Room, viewerId: string): PublicRoom {
     round: r.round,
     hostId: r.hostId,
     mode: r.mode,
+    experience: r.experience,
     language: r.language,
     roundFormat: r.roundFormat,
     rotateRounds: r.rotateRounds,

@@ -13,6 +13,7 @@ const idSchema = z.string().trim().min(1).max(64);
 const difficultySchema = z.enum(["easy", "normal", "hard"]);
 const aiCountSchema = z.union([z.literal(1), z.literal(2)]);
 const modeSchema = z.enum(["classic", "undercover"]);
+const experienceSchema = z.enum(["manor", "chat"]);
 const languageSchema = z.enum(["english", "hinglish", "banglish"]);
 const roundFormatSchema = z.enum([
   "free_chat",
@@ -47,6 +48,7 @@ export const roomSettingsSchema = z.object({
   difficulty: difficultySchema.optional(),
   aiCount: aiCountSchema.optional(),
   mode: modeSchema.optional(),
+  experience: experienceSchema.optional(),
   language: languageSchema.optional(),
   roundFormat: roundFormatSchema.optional(),
   rotateRounds: z.boolean().optional(),

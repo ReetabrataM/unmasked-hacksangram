@@ -167,7 +167,8 @@ export class WorldEngine {
 
   stepRoom(room: Room, dtSeconds: number, now = Date.now()): void {
     const map = this.ensureRoom(room.code);
-    const movable = room.phase === "lobby" || room.phase === "roam";
+    const movable =
+      room.phase === "lobby" || room.phase === "roam" || room.phase === "discussion";
 
     for (const p of room.players) {
       const entity = this.ensurePlayer(
