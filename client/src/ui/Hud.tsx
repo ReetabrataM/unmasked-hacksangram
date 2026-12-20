@@ -118,11 +118,9 @@ export function RoamHud({
           <button type="button" className="hud-mini-btn hud-vote-btn" onClick={onHostCallMeeting}>
             <Vote size={12} /> REQUEST VOTE
           </button>
-          {isHost && (
-            <button type="button" className="hud-mini-btn hud-leave-btn" onClick={onLeave}>
-              LEAVE GAME
-            </button>
-          )}
+          <button type="button" className="hud-mini-btn hud-leave-btn" onClick={onLeave}>
+            LEAVE GAME
+          </button>
         </div>
       </div>
 

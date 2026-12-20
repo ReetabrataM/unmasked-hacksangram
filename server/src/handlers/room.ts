@@ -162,6 +162,20 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     ctx.emitWorldSnapshots(room);
   });
 
+  socket.on("room:leave", (raw) => {
+    const code = typeof raw?.code === "string" ? raw.code : "";
+    const session = ctx.getPlayerSession(socket);
+    if (!session || session.code !== code) return;
+    const room = ctx.store.get(code);
+    if (!room) return;
+    const player = room.players.find((p) => p.id === session.playerId);
+    if (!player) return;
+    player.connected = false;
+    room.lastActiveAt = Date.now();
+    ctx.world.removePlayer(code, player.id);
+    ctx.emitRoom(room);
+  });
+
   socket.on("room:ready", (raw) => {
     const parsed = roomReadySchema.safeParse(raw);
     if (!parsed.success) return;

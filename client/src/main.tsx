@@ -284,6 +284,7 @@ function App() {
   };
 
   const handleLeave = () => {
+    if (room?.code) socket.emit("room:leave", { code: room.code });
     clearSession();
     setRoom(null);
     setStoreRoom(null);

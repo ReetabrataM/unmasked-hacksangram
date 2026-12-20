@@ -89,6 +89,7 @@ export interface ClientToServerEvents {
   "room:settings": (payload: RoomSettingsPayload) => void;
   "room:start": (payload: RoomStartPayload) => void;
   "room:rematch": (payload: RoomRematchPayload) => void;
+  "room:leave": (payload: { code: string }) => void;
   "chat:send": (payload: ChatSendPayload) => void;
   "player:typing": (payload: TypingPayload) => void;
   "game:interrogate": (payload: InterrogatePayload) => void;
