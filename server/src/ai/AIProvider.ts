@@ -6,6 +6,7 @@ import type {
   GameMode,
   LanguagePack,
   RoundFormat,
+  Sighting,
 } from "@unmasked/shared";
 
 export type ReplyContext = {
@@ -16,6 +17,7 @@ export type ReplyContext = {
   language: LanguagePack;
   roundFormat: RoundFormat;
   objective?: AIObjective;
+  sightings?: Sighting[];
   pointedAtMe: number;
   pointedSummary: string;
   isDefense?: boolean;

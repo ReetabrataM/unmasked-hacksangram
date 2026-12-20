@@ -4,30 +4,30 @@ const TEMPLATES_EN = [
   (snippet: string) =>
     snippet
       ? `honestly idk about "${snippet}" — feels a bit too safe, why are we all agreeing?`
-      : "honestly i'd rather hear one real example before picking a side",
+      : "honestly i'd rather hear where everyone was first",
   (snippet: string) =>
     snippet
-      ? `wait why is everyone glossing over "${snippet}"? kinda sus ngl`
+      ? `wait why is everyone glossing over "${snippet}"? kinda shady ngl`
       : "that sounds reasonable on paper, not sure i buy it in practice",
   (snippet: string) =>
     snippet
-      ? `fair point on "${snippet}" i guess, though i think someone here is bluffing`
+      ? `fair point on "${snippet}" i guess, though someone here is definitely bluffing`
       : "feels like everyone's playing it super safe right now",
-  () => "not convinced tbh, someone give a less rehearsed take",
-  () => "i lean the other way on this one, depends who you're dealing with",
+  () => "not convinced tbh, check the alibis from the Library and Study",
+  () => "i lean the other way on this one, depends who was actually near the bell",
 ];
 
 const TEMPLATES_HI = [
   (snippet: string) =>
-    snippet ? `yaar "${snippet}" thoda safe lag raha hai ngl` : "bhai thoda real example do yaar",
-  () => "scene thoda sus lag raha hai, sab itna agree kyun kar rahe?",
+    snippet ? `yaar "${snippet}" thoda safe lag raha hai ngl` : "bhai thoda real alibi do yaar",
+  () => "scene thoda doubtful lag raha hai, sab itna agree kyun kar rahe?",
   () => "sahi hai par mujhe nahi lagta sab sach bol rahe hain",
 ];
 
 const TEMPLATES_BN = [
   (snippet: string) =>
     snippet ? `bhai "${snippet}" ektu safe lagche na?` : "ekdom real kichu bolo bhai",
-  () => "sob kichu bishal chill dekhacche, ektu sus lagche kintu",
+  () => "sob kichu bishal chill dekhacche, ektu sandeho lagche kintu",
   () => "seta thik ache, kintu keu na keu ekhane bluff marcche",
 ];
 
@@ -41,8 +41,8 @@ export class FallbackProvider implements AIProvider {
           ctx.language === "hinglish"
             ? "yaar mujhe vote mat karo, main literally tum logon ki taraf hi hoon!"
             : ctx.language === "banglish"
-              ? "bhai amake vote dio na, ami ekdom legit player, onno keu bluff korche!"
-              : "don't waste the vote on me — look at how quiet the actual sus ones got",
+              ? "bhai amake vote dio na, ami ekdom legit guest, onno keu bluff korche!"
+              : "don't waste the unmasking on me — look at how quiet the real mask got",
         strategy: "defend",
         suspicion: Math.min(100, ctx.suspicion + 15),
       };

@@ -15,12 +15,20 @@ import {
 import { evaluateAIObjectives } from "../game/objectives.js";
 import { applyScores, resolveVotes } from "../game/voting.js";
 import {
+  BELL_COOLDOWN_MS,
   DEFENSE_DURATION_MS,
   DISCUSSION_DURATION_MS,
+  INTRO_DURATION_MS,
+  ROAM_DURATION_MS,
   RUNOFF_DURATION_MS,
+  UNMASKING_DURATION_MS,
   VOTING_DURATION_MS,
   type RoomTimers,
 } from "../game/timers.js";
+import { WorldEngine } from "../world/engine.js";
+import { clearRoomErrands } from "../world/errands.js";
+import { resetMeter } from "../world/meter.js";
+import { clearBotNav } from "../ai/avatar.js";
 import { recordMatchHistory } from "../history.js";
 import { nextRoundFormat, pickPromptForFormat } from "../topics.js";
 import { recordDailyResult, todayDateKey } from "../daily.js";
@@ -43,6 +51,7 @@ export class ServerContext {
     readonly io: TypedIO,
     readonly store: RoomStore,
     readonly timers: RoomTimers,
+    readonly world: WorldEngine = new WorldEngine(),
   ) {}
 
   getPlayerSession(
@@ -186,6 +195,7 @@ export class ServerContext {
         language: room.language,
         roundFormat: room.roundFormat,
         objective,
+        sightings: room.sightingsByPlayer[bot.id] ?? [],
         pointedAtMe,
         pointedSummary: this.pointedSummary(room),
         isDefense,
@@ -267,6 +277,106 @@ export class ServerContext {
     } finally {
       room.aiBusy[botId] = false;
       if (!isWhisper) this.emitTyping(room.code, bot.id, false);
+    }
+  }
+
+  startIntro(room: Room): void {
+    this.timers.clearPhase(room.code);
+    clearRoomErrands(room.code);
+    clearBotNav(room.code);
+    resetMeter(room);
+    room.sightingsByPlayer = {};
+    room.unmasking = null;
+    transitionPhase(room, "intro", INTRO_DURATION_MS);
+    this.world.spawnAll(room, "ballroom");
+    this.timers.schedulePhase(room.code, INTRO_DURATION_MS, () => {
+      const live = this.store.get(room.code);
+      if (live && live.phase === "intro") {
+        this.startRoam(live);
+      }
+    });
+    this.emitRoom(room);
+  }
+
+  startRoam(room: Room): void {
+    this.timers.clearPhase(room.code);
+    clearRoomErrands(room.code);
+    clearBotNav(room.code);
+    resetMeter(room);
+    room.roamStartedAt = Date.now();
+    room.bellCooldownUntil = Date.now() + BELL_COOLDOWN_MS;
+    room.unmasking = null;
+    room.meetingTriggerReason = undefined;
+    transitionPhase(room, "roam", ROAM_DURATION_MS);
+    this.world.spawnAll(room, "ballroom");
+    this.timers.schedulePhase(room.code, ROAM_DURATION_MS, () => {
+      const live = this.store.get(room.code);
+      if (live && live.phase === "roam") {
+        this.startMeeting(live, "timer", "The manor clock chimes — gather at the Table.");
+      }
+    });
+    this.emitRoom(room);
+    this.emitWorldSnapshots(room);
+  }
+
+  startMeeting(
+    room: Room,
+    reason: "bell" | "meter" | "timer" | "host",
+    systemNotice?: string,
+  ): void {
+    this.timers.clearPhase(room.code);
+    clearRoomErrands(room.code);
+    clearBotNav(room.code);
+    room.meetingTriggerReason = reason;
+    if (systemNotice) {
+      room.messages.push({
+        id: generateId("m_"),
+        playerId: "system",
+        name: "SYSTEM",
+        text: systemNotice,
+        at: Date.now(),
+      });
+    }
+    this.world.spawnAll(room, "ballroom");
+    transitionPhase(room, "discussion", DISCUSSION_DURATION_MS);
+    this.timers.schedulePhase(room.code, DISCUSSION_DURATION_MS, () => {
+      const live = this.store.get(room.code);
+      if (live && live.phase === "discussion") {
+        this.startDefenseOrVoting(live);
+      }
+    });
+    this.emitRoom(room);
+
+    // Send private Alibi Board sightings to each active guest
+    for (const p of room.players) {
+      if (p.isAI) continue;
+      this.emitToPlayer(p.id, "sightings:list", {
+        items: room.sightingsByPlayer[p.id] ?? [],
+      });
+    }
+
+    // Trigger opening message from first active AI (respecting stay_quiet_early)
+    const openingBot = room.players.find((p) => p.isAI && !p.eliminated);
+    if (openingBot) {
+      const obj = room.aiObjectives.find((o) => o.botId === openingBot.id);
+      if (obj?.type !== "stay_quiet_early") {
+        void this.runBotReply(
+          room,
+          openingBot.id,
+          `Meeting just started (${reason}). Share a brief, natural alibi or observation about who you saw in Blackwood Manor.`,
+        );
+      }
+    }
+  }
+
+  emitWorldSnapshots(room: Room, now = Date.now()): void {
+    for (const p of room.players) {
+      if (p.isAI || !p.connected) continue;
+      this.emitToPlayer(
+        p.id,
+        "world:snapshot",
+        this.world.buildSnapshot(room, p.id, now),
+      );
     }
   }
 
@@ -365,6 +475,16 @@ export class ServerContext {
         eliminated.eliminated = true;
         eliminated.role = "spectator";
       }
+      const remainingAI = room.players.filter((p) => p.isAI && !p.eliminated).length;
+      room.unmasking = {
+        targetId: eliminated?.id ?? null,
+        targetName: eliminated?.name ?? null,
+        appearance: eliminated?.appearance ?? null,
+        wasAI: Boolean(eliminated?.isAI),
+        wasMole: Boolean(eliminated && !eliminated.isAI && eliminated.specialRole === "mole"),
+        reason: room.runoffUsed ? "runoff_plurality" : "plurality",
+        remainingAI,
+      };
       room.round += 1;
       if (room.rotateRounds) {
         room.roundFormat = nextRoundFormat(room.roundFormat);
@@ -376,7 +496,7 @@ export class ServerContext {
         id: generateId("m_"),
         playerId: "system",
         name: "SYSTEM",
-        text: `${eliminated?.name ?? "A player"} was voted out. Round ${room.round} begins (${room.roundFormat.replace("_", " ").toUpperCase()}).`,
+        text: `${eliminated?.name ?? "A guest"} was escorted to the Foyer door. Round ${room.round} begins soon.`,
         at: Date.now(),
       });
       room.votes = {};
@@ -385,28 +505,45 @@ export class ServerContext {
       room.runoffUsed = false;
       room.defenseQueue = [];
       room.defenseSpeakerId = null;
-      transitionPhase(room, "discussion", DISCUSSION_DURATION_MS);
-      this.timers.schedulePhase(room.code, DISCUSSION_DURATION_MS, () => {
+
+      transitionPhase(room, "unmasking", UNMASKING_DURATION_MS);
+      this.timers.schedulePhase(room.code, UNMASKING_DURATION_MS, () => {
         const live = this.store.get(room.code);
-        if (live && live.phase === "discussion") {
-          this.startDefenseOrVoting(live);
+        if (live && live.phase === "unmasking") {
+          this.startRoam(live);
         }
       });
       this.emitRoom(room);
       return;
     }
 
-    // Reveal
-    if (resolution.outcome.eliminatedId) {
-      const elim = room.players.find(
-        (p) => p.id === resolution.outcome.eliminatedId,
-      );
-      if (elim) elim.eliminated = true;
-    }
+    // Final unmasking cutscene -> final reveal report
+    const elim = resolution.outcome.eliminatedId
+      ? room.players.find((p) => p.id === resolution.outcome.eliminatedId)
+      : undefined;
+    if (elim) elim.eliminated = true;
+
     room.outcome = resolution.outcome;
+    room.unmasking = {
+      targetId: elim?.id ?? null,
+      targetName: elim?.name ?? null,
+      appearance: elim?.appearance ?? null,
+      wasAI: Boolean(elim?.isAI),
+      wasMole: Boolean(elim && !elim.isAI && elim.specialRole === "mole"),
+      reason: resolution.outcome.reason,
+      remainingAI: room.players.filter((p) => p.isAI && !p.eliminated).length,
+    };
     evaluateAIObjectives(room);
     applyScores(room, resolution.outcome);
-    transitionPhase(room, "reveal");
+
+    transitionPhase(room, "unmasking", UNMASKING_DURATION_MS);
+    this.timers.schedulePhase(room.code, UNMASKING_DURATION_MS, () => {
+      const live = this.store.get(room.code);
+      if (live && live.phase === "unmasking") {
+        transitionPhase(live, "reveal");
+        this.emitRoom(live);
+      }
+    });
     this.emitRoom(room);
     void recordMatchHistory(room);
 

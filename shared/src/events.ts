@@ -1,3 +1,4 @@
+import type { Appearance } from "./appearance.js";
 import type {
   Difficulty,
   GameMode,
@@ -7,7 +8,9 @@ import type {
   PublicRoom,
   RoomAck,
   RoundFormat,
+  Sighting,
   Whisper,
+  WorldSnapshot,
 } from "./types.js";
 
 export type RoomCreatePayload = { name: string };
@@ -60,6 +63,22 @@ export type BoardPinPayload = { code: string; messageId: string };
 export type BoardReactPayload = { code: string; messageId: string; emoji: string };
 export type SideOpMemoryPayload = { code: string; answer: string };
 
+// Masquerade world payloads
+export type WorldInputPayload = {
+  code: string;
+  seq: number;
+  dx: number;
+  dy: number;
+};
+export type ErrandStartPayload = { code: string; stationId: string };
+export type ErrandCompletePayload = {
+  code: string;
+  stationId: string;
+  proof: string;
+};
+export type BellRingPayload = { code: string };
+export type AppearanceSetPayload = { code: string; appearance: Appearance };
+
 export interface ClientToServerEvents {
   "room:create": (payload: RoomCreatePayload, ack: (res: RoomAck) => void) => void;
   "room:join": (payload: RoomJoinPayload, ack: (res: RoomAck) => void) => void;
@@ -93,6 +112,24 @@ export interface ClientToServerEvents {
     payload: { code: string },
     ack: (res: { ok: boolean; message: string }) => void,
   ) => void;
+  // Masquerade world events
+  "world:input": (payload: WorldInputPayload) => void;
+  "errand:start": (
+    payload: ErrandStartPayload,
+    ack?: (res: { ok: boolean; error?: string; startedAt?: number }) => void,
+  ) => void;
+  "errand:complete": (
+    payload: ErrandCompletePayload,
+    ack?: (res: { ok: boolean; error?: string; meter?: number }) => void,
+  ) => void;
+  "bell:ring": (
+    payload: BellRingPayload,
+    ack?: (res: { ok: boolean; error?: string }) => void,
+  ) => void;
+  "appearance:set": (
+    payload: AppearanceSetPayload,
+    ack?: (res: { ok: boolean; error?: string }) => void,
+  ) => void;
 }
 
 export interface ServerToClientEvents {
@@ -102,4 +139,8 @@ export interface ServerToClientEvents {
   "whisper:incoming": (whisper: Whisper) => void;
   "power:result": (result: PowerResult) => void;
   "room:error": (payload: { message: string }) => void;
+  // Masquerade world events
+  "world:snapshot": (snapshot: WorldSnapshot) => void;
+  "meter:update": (payload: { value: number; goal: number }) => void;
+  "sightings:list": (payload: { items: Sighting[] }) => void;
 }

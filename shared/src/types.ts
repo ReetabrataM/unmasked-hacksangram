@@ -1,4 +1,16 @@
-export type Phase = "lobby" | "discussion" | "defense" | "voting" | "reveal";
+import type { Appearance } from "./appearance.js";
+import type { MoveAnim, MoveDirection } from "./collision.js";
+import type { RoomId } from "./world.js";
+
+export type Phase =
+  | "lobby"
+  | "intro"
+  | "roam"
+  | "discussion"
+  | "defense"
+  | "voting"
+  | "unmasking"
+  | "reveal";
 
 export type PlayerRole = "player" | "spectator";
 
@@ -76,6 +88,41 @@ export type CaseIntro = {
   briefing: string;
 };
 
+export type WorldPlayerState = {
+  id: string;
+  x: number;
+  y: number;
+  dir: MoveDirection;
+  anim: MoveAnim;
+  roomId: RoomId;
+};
+
+export type WorldSnapshot = {
+  t: number;
+  players: WorldPlayerState[];
+  ackSeq?: number;
+};
+
+export type Sighting = {
+  id: string;
+  otherId: string;
+  otherName: string;
+  roomId: RoomId;
+  roomName: string;
+  at: number;
+  elapsedLabel: string;
+};
+
+export type UnmaskingData = {
+  targetId: string | null;
+  targetName: string | null;
+  appearance: Appearance | null;
+  wasAI: boolean;
+  wasMole: boolean;
+  reason: "plurality" | "runoff_plurality" | "tie_escape" | "eliminated_humans";
+  remainingAI: number;
+};
+
 export type Player = {
   id: string;
   name: string;
@@ -88,6 +135,9 @@ export type Player = {
   powerUsed: boolean;
   mutedUntil?: number;
   whisperBudget: number;
+  appearance: Appearance;
+  bellUsed: boolean;
+  completedErrands: string[];
   token?: string;
 };
 
@@ -98,6 +148,7 @@ export type PublicPlayer = {
   connected: boolean;
   eliminated: boolean;
   role: PlayerRole;
+  appearance: Appearance;
   mutedUntil?: number;
   pointedCount?: number;
   hasVoted?: boolean;
@@ -222,7 +273,15 @@ export type Room = {
   scores: Record<string, number>;
   interrogations: Interrogation[];
   outcome: Outcome | null;
+  // Masquerade world state (server-authoritative)
+  eveningMeter: number; // 0..100
+  eveningGoal: number;
+  bellCooldownUntil: number;
+  meetingTriggerReason?: "bell" | "meter" | "timer" | "host";
+  unmasking?: UnmaskingData | null;
+  sightingsByPlayer: Record<string, Sighting[]>;
   startedAt?: number;
+  roamStartedAt?: number;
   phaseEndsAt?: number;
   lastActiveAt: number;
 };
@@ -272,7 +331,17 @@ export type PublicRoom = {
   scores: Record<string, number>;
   outcome?: Outcome | null;
   pendingInterrogation?: Interrogation | null;
+  // Masquerade public state (role-safe)
+  eveningMeter: number;
+  eveningGoal: number;
+  bellCooldownUntil: number;
+  myBellUsed?: boolean;
+  myCompletedErrands: string[];
+  mySightings: Sighting[];
+  meetingTriggerReason?: "bell" | "meter" | "timer" | "host";
+  unmasking?: UnmaskingData | null;
   startedAt?: number;
+  roamStartedAt?: number;
   phaseEndsAt?: number;
 };
 

@@ -1,4 +1,6 @@
 import {
+  randomAppearance,
+  appearanceKey,
   roomCreateSchema,
   roomJoinSchema,
   roomReadySchema,
@@ -15,11 +17,9 @@ import {
   hasDuplicateName,
   migrateHost,
   resetForRematch,
-  transitionPhase,
   verifyRejoin,
 } from "../game/phases.js";
 import { assignAIObjective } from "../game/objectives.js";
-import { DISCUSSION_DURATION_MS } from "../game/timers.js";
 import { pickAINames, pickAIPersona } from "../ai/provider.js";
 import {
   pickPromptForFormat,
@@ -59,9 +59,11 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     }
     const { room, host, token } = createRoom(parsed.data.name);
     ctx.store.set(room.code, room);
+    ctx.world.spawnAll(room, "foyer");
     ctx.bindSocket(socket, room.code, host.id);
     ack({ code: room.code, playerId: host.id, token });
     ctx.emitRoom(room);
+    ctx.emitWorldSnapshots(room);
   });
 
   socket.on("room:join", (raw, ack) => {
@@ -98,13 +100,20 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
       specialRole: "none",
       powerUsed: false,
       whisperBudget: 2,
+      appearance: randomAppearance(
+        room.players.map((p) => appearanceKey(p.appearance)),
+      ),
+      bellUsed: false,
+      completedErrands: [],
       token,
     });
     room.scores[playerId] = room.scores[playerId] ?? 0;
     room.lastActiveAt = Date.now();
+    ctx.world.ensurePlayer(room, playerId, room.phase === "lobby" ? "foyer" : "ballroom");
     ctx.bindSocket(socket, room.code, playerId);
     ack({ code: room.code, playerId, token });
     ctx.emitRoom(room);
+    ctx.emitWorldSnapshots(room);
   });
 
   socket.on("room:rejoin", (raw, ack) => {
@@ -129,6 +138,7 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
     ctx.bindSocket(socket, room.code, player.id);
     ack({ code: room.code, playerId: player.id, token: parsed.data.token });
     ctx.emitRoom(room);
+    ctx.emitWorldSnapshots(room);
   });
 
   socket.on("room:ready", (raw) => {
@@ -273,29 +283,16 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
         specialRole: "none",
         powerUsed: false,
         whisperBudget: 2,
+        appearance: randomAppearance(
+          room.players.map((p) => appearanceKey(p.appearance)),
+        ),
+        bellUsed: false,
+        completedErrands: [],
       });
     }
 
     room.startedAt = Date.now();
-    transitionPhase(room, "discussion", DISCUSSION_DURATION_MS);
-    ctx.timers.schedulePhase(room.code, DISCUSSION_DURATION_MS, () => {
-      const live = ctx.store.get(room.code);
-      if (live && live.phase === "discussion") {
-        ctx.startDefenseOrVoting(live);
-      }
-    });
-    ctx.emitRoom(room);
-
-    // Opening message from first AI (unless its secret objective is stay_quiet_early)
-    const openingBotId = room.aiIds[0];
-    const openingObj = room.aiObjectives.find((o) => o.botId === openingBotId);
-    if (openingBotId && openingObj?.type !== "stay_quiet_early") {
-      void ctx.runBotReply(
-        room,
-        openingBotId,
-        `Open the discussion for format "${room.roundFormat}" with a short, natural take.`,
-      );
-    }
+    ctx.startIntro(room);
   });
 
   socket.on("room:rematch", (raw) => {
@@ -308,7 +305,9 @@ export function registerRoomHandlers(ctx: ServerContext, socket: TypedSocket): v
 
     ctx.timers.clearPhase(room.code);
     resetForRematch(room);
+    ctx.world.spawnAll(room, "foyer");
     ctx.emitRoom(room);
+    ctx.emitWorldSnapshots(room);
   });
 
   socket.on("disconnect", () => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appearanceSchema } from "./appearance.js";
 
 const nameSchema = z
   .string()
@@ -148,4 +149,32 @@ export const aiReplySchema = z.object({
   suspicion: z.number().finite().min(0).max(100),
   whisperTo: z.string().trim().max(60).optional(),
   whisperText: z.string().trim().max(200).optional(),
+});
+
+// Masquerade world schemas
+export const worldInputSchema = z.object({
+  code: codeSchema,
+  seq: z.number().int().min(0).max(1_000_000_000),
+  dx: z.number().finite().min(-1.5).max(1.5),
+  dy: z.number().finite().min(-1.5).max(1.5),
+});
+
+export const errandStartSchema = z.object({
+  code: codeSchema,
+  stationId: idSchema,
+});
+
+export const errandCompleteSchema = z.object({
+  code: codeSchema,
+  stationId: idSchema,
+  proof: z.string().trim().min(1).max(64),
+});
+
+export const bellRingSchema = z.object({
+  code: codeSchema,
+});
+
+export const appearanceSetSchema = z.object({
+  code: codeSchema,
+  appearance: appearanceSchema,
 });

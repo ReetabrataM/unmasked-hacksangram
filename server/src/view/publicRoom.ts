@@ -55,6 +55,7 @@ export function publicRoom(r: Room, viewerId: string): PublicRoom {
         connected: p.connected,
         eliminated: p.eliminated,
         role: p.role,
+        appearance: p.appearance,
         pointedCount: pointedCounts[p.id] ?? 0,
       };
       if (p.mutedUntil && p.mutedUntil > now) {
@@ -96,7 +97,15 @@ export function publicRoom(r: Room, viewerId: string): PublicRoom {
     reactions: structuredClone(r.reactions),
     scores: { ...r.scores },
     pendingInterrogation,
+    eveningMeter: r.eveningMeter,
+    eveningGoal: r.eveningGoal,
+    bellCooldownUntil: r.bellCooldownUntil,
+    myCompletedErrands: viewer ? [...viewer.completedErrands] : [],
+    mySightings: viewer ? [...(r.sightingsByPlayer[viewerId] ?? [])] : [],
+    meetingTriggerReason: r.meetingTriggerReason,
+    unmasking: r.unmasking ? { ...r.unmasking } : null,
     startedAt: r.startedAt,
+    roamStartedAt: r.roamStartedAt,
     phaseEndsAt: r.phaseEndsAt,
   };
 
@@ -109,6 +118,7 @@ export function publicRoom(r: Room, viewerId: string): PublicRoom {
   if (viewer) {
     result.myPowerUsed = viewer.powerUsed;
     result.myWhisperBudget = viewer.whisperBudget;
+    result.myBellUsed = viewer.bellUsed;
   }
   if (viewerIsMole && r.phase !== "lobby") {
     result.myMoleAllyIds = [...r.aiIds];

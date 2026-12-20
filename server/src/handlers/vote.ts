@@ -9,12 +9,14 @@ export function registerVoteHandlers(ctx: ServerContext, socket: TypedSocket): v
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) return;
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion" && room.phase !== "defense")) return;
     if (room.hostId !== session.playerId) {
-      socket.emit("room:error", { message: "Only the host can open voting early" });
+      socket.emit("room:error", { message: "Only the host can advance the phase" });
       return;
     }
-    if (room.phase === "discussion") {
+    if (room.phase === "roam") {
+      ctx.startMeeting(room, "host", "The host called everyone to the Table.");
+    } else if (room.phase === "discussion") {
       ctx.startDefenseOrVoting(room);
     } else {
       ctx.advanceToVoting(room);

@@ -110,6 +110,16 @@ export function buildSystemInstruction(ctx: ReplyContext): string {
     );
   }
 
+  if (ctx.sightings && ctx.sightings.length > 0) {
+    const alibis = ctx.sightings
+      .slice(-5)
+      .map((s) => `saw ${s.otherName} in ${s.roomName} at ${s.elapsedLabel}`)
+      .join("; ");
+    lines.push(
+      `ALIBI BOARD (Blackwood Manor sightings you genuinely had — reference them or twist one slightly to bluff): ${alibis}.`,
+    );
+  }
+
   if (ctx.pointedAtMe > 0) {
     lines.push(
       `ALERT: ${ctx.pointedAtMe} player(s) are actively pointing at YOU right now. Defend yourself naturally, push back, or redirect suspicion onto a specific human.`,

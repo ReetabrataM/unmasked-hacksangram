@@ -1,7 +1,11 @@
-export const DISCUSSION_DURATION_MS = 5 * 60 * 1000;
+export const INTRO_DURATION_MS = 4 * 1000;
+export const ROAM_DURATION_MS = 90 * 1000;
+export const DISCUSSION_DURATION_MS = 90 * 1000;
 export const DEFENSE_DURATION_MS = 20 * 1000;
-export const VOTING_DURATION_MS = 60 * 1000;
-export const RUNOFF_DURATION_MS = 30 * 1000;
+export const VOTING_DURATION_MS = 30 * 1000;
+export const RUNOFF_DURATION_MS = 25 * 1000;
+export const UNMASKING_DURATION_MS = 7 * 1000;
+export const BELL_COOLDOWN_MS = 20 * 1000;
 export const RAPID_FIRE_DURATION_MS = 10 * 1000;
 export const HOST_MIGRATION_DELAY_MS = 15 * 1000;
 export const INTERROGATION_TIMEOUT_MS = 30 * 1000;

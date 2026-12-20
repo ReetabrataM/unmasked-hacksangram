@@ -1,12 +1,21 @@
 import { randomBytes } from "node:crypto";
-import type { Phase, Player, Room, SpecialRole } from "@unmasked/shared";
+import {
+  randomAppearance,
+  type Phase,
+  type Player,
+  type Room,
+  type SpecialRole,
+} from "@unmasked/shared";
 import { pickCaseIntro, pickTopic } from "../topics.js";
 
 export const LEGAL_TRANSITIONS: Record<Phase, Phase[]> = {
-  lobby: ["discussion"],
+  lobby: ["intro", "roam", "discussion"],
+  intro: ["roam"],
+  roam: ["discussion"],
   discussion: ["defense", "voting"],
   defense: ["defense", "voting"],
-  voting: ["voting", "discussion", "reveal"],
+  voting: ["voting", "unmasking", "discussion", "reveal"],
+  unmasking: ["roam", "reveal"],
   reveal: ["lobby"],
 };
 
@@ -59,6 +68,9 @@ export function createRoom(hostName: string): {
     specialRole: "none",
     powerUsed: false,
     whisperBudget: 2,
+    appearance: randomAppearance(),
+    bellUsed: false,
+    completedErrands: [],
     token,
   };
   const room: Room = {
@@ -103,6 +115,12 @@ export function createRoom(hostName: string): {
     scores: { [hostId]: 0 },
     interrogations: [],
     outcome: null,
+    eveningMeter: 0,
+    eveningGoal: 100,
+    bellCooldownUntil: 0,
+    meetingTriggerReason: undefined,
+    unmasking: null,
+    sightingsByPlayer: {},
     lastActiveAt: Date.now(),
   };
   return { room, host, token };
@@ -215,6 +233,8 @@ export function resetForRematch(
       powerUsed: false,
       mutedUntil: undefined,
       whisperBudget: 2,
+      bellUsed: false,
+      completedErrands: [],
     }));
   room.messages = [];
   room.votes = {};
@@ -243,7 +263,14 @@ export function resetForRematch(
   room.reactions = {};
   room.interrogations = [];
   room.outcome = null;
+  room.eveningMeter = 0;
+  room.eveningGoal = 100;
+  room.bellCooldownUntil = 0;
+  room.meetingTriggerReason = undefined;
+  room.unmasking = null;
+  room.sightingsByPlayer = {};
   room.startedAt = undefined;
+  room.roamStartedAt = undefined;
   room.phaseEndsAt = undefined;
   room.lastActiveAt = Date.now();
 }

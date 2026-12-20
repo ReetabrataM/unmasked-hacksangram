@@ -20,6 +20,10 @@ import { registerChatHandlers } from "./handlers/chat.js";
 import { registerVoteHandlers } from "./handlers/vote.js";
 import { registerInterrogateHandlers } from "./handlers/interrogate.js";
 import { registerSocialHandlers } from "./handlers/social.js";
+import { registerWorldHandlers } from "./handlers/world.js";
+import { recordSightings } from "./world/sightings.js";
+import { clearRoomErrands } from "./world/errands.js";
+import { clearBotNav, stepAIAvatars } from "./ai/avatar.js";
 import { getDailyChallenge, getDailyLeaderboard } from "./daily.js";
 
 const isProd = process.env.NODE_ENV === "production";
@@ -71,12 +75,62 @@ io.on("connection", (socket) => {
   registerVoteHandlers(ctx, socket);
   registerInterrogateHandlers(ctx, socket);
   registerSocialHandlers(ctx, socket);
+  registerWorldHandlers(ctx, socket);
 });
+
+// Authoritative world loop: 20 Hz step, 10 Hz snapshot broadcast, 2 s sightings
+let tickCount = 0;
+let lastStepAt = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = Math.min(0.1, (now - lastStepAt) / 1000);
+  lastStepAt = now;
+  tickCount += 1;
+
+  for (const room of store.all()) {
+    if (room.phase !== "lobby" && room.phase !== "roam") continue;
+
+    stepAIAvatars(room, ctx.world, now, (value, goal, full) => {
+      io.to(room.code).emit("meter:update", { value, goal });
+      if (full && room.phase === "roam") {
+        ctx.startMeeting(
+          room,
+          "meter",
+          "The clock strikes midnight! The Evening Meter is full.",
+        );
+      }
+    });
+
+    ctx.world.stepRoom(room, dt, now);
+
+    // 10 Hz snapshot broadcast (every 2 ticks at 20 Hz)
+    if (tickCount % 2 === 0) {
+      ctx.emitWorldSnapshots(room, now);
+    }
+
+    // 2 s sightings recorder (every 40 ticks at 20 Hz)
+    if (room.phase === "roam" && tickCount % 40 === 0) {
+      const updated = recordSightings(
+        room,
+        ctx.world.getRoomEntities(room.code),
+        now,
+      );
+      for (const viewerId of updated) {
+        ctx.emitToPlayer(viewerId, "sightings:list", {
+          items: room.sightingsByPlayer[viewerId] ?? [],
+        });
+      }
+    }
+  }
+}, 50).unref();
 
 setInterval(() => {
   const removed = store.sweepInactive(ROOM_IDLE_TTL_MS);
   for (const code of removed) {
     timers.clearRoom(code);
+    ctx.world.deleteRoom(code);
+    clearRoomErrands(code);
+    clearBotNav(code);
   }
 }, 5 * 60 * 1000).unref();
 
