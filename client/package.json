@@ -12,6 +12,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",
+    "phaser": "^3.90.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "socket.io-client": "^4.8.1",
