@@ -10,14 +10,12 @@ import {
   BELL_POSITION,
   CANDLES,
   ERRAND_STATIONS,
-  getPalette,
   getRoomAt,
   MANOR_ROOMS,
   PROPS,
   WALLS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-  type Appearance,
   type MoveDirection,
   type WorldSnapshot,
 } from "@unmasked/shared";
@@ -28,6 +26,12 @@ import { MovementPredictor } from "../game/net/prediction";
 import { playFootstep, unlockAudio } from "../game/audio/synth";
 import { createManorPBRBundle, type PBRTextureSet } from "./textures";
 import { buildManorEnvironment } from "./environment";
+import {
+  buildArticulatedGuestRig,
+  updateRigBiomechanics,
+  type ArticulatedGuestRig,
+  type CharacterAnimState,
+} from "./characterRig";
 
 const SCALE = 1 / 32; // 1 tile (32px) = 1.0 Three.js world unit (40 x 28 units!)
 const WALL_H = 1.85;
@@ -109,11 +113,15 @@ function dirToYaw(dir: MoveDirection): number {
 
 type Guest3DNode = {
   root: THREE.Group;
-  modelGroup: THREE.Group;
+  rig: ArticulatedGuestRig;
   label: THREE.Sprite;
   labelText: string;
   appearanceKey: string;
   yaw: number;
+  prevX: number;
+  prevZ: number;
+  hasPrev: boolean;
+  seed: number;
 };
 
 /**
@@ -626,69 +634,30 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       },
     );
 
-    // Helper: assemble & palette-tint a 3DS guest with grounded contact shadow AO
-    const buildGuestModel = (appearance: Appearance, eliminated: boolean): THREE.Group => {
-      const group = new THREE.Group();
-      const pal = getPalette(appearance.paletteId);
-      const bodyKey = appearance.silhouette === "gown" ? "guest_gown.glb" : "guest_coat.glb";
-      const bodyTemplate = modelCache.get(bodyKey);
-
-      const applyTint = (obj: THREE.Object3D) => {
-        obj.traverse((child) => {
-          if (!(child instanceof THREE.Mesh)) return;
-          child.castShadow = true;
-          child.receiveShadow = true;
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          const cloned = mats.map((m) => {
-            const nm = m.clone();
-            if (nm instanceof THREE.MeshStandardMaterial) {
-              if (nm.name.startsWith("CoatMat")) nm.color.set(pal.coat);
-              else if (nm.name.startsWith("TrimMat")) nm.color.set(pal.trim);
-              else if (nm.name.startsWith("MaskMat")) nm.color.set(pal.mask);
-              else if (nm.name.startsWith("AccentMat")) nm.color.set(pal.accent);
-              if (eliminated) {
-                nm.transparent = true;
-                nm.opacity = 0.42;
-              }
-            }
-            return nm;
-          });
-          child.material = cloned.length === 1 ? cloned[0] : cloned;
-        });
-      };
-
-      if (bodyTemplate) {
-        const body = bodyTemplate.clone(true);
-        applyTint(body);
-        group.add(body);
-      } else {
-        const cyl = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.36, 1.0, 12),
-          new THREE.MeshStandardMaterial({ color: pal.coat, roughness: 0.65 }),
-        );
-        cyl.position.y = 0.5;
-        cyl.castShadow = true;
-        group.add(cyl);
-      }
-
-      const maskTemplate = modelCache.get(`mask_${appearance.mask}.glb`);
-      if (maskTemplate) {
-        const mask = maskTemplate.clone(true);
-        applyTint(mask);
-        group.add(mask);
-      }
-
-      if (appearance.accessory !== "none") {
-        const accTemplate = modelCache.get(`acc_${appearance.accessory}.glb`);
-        if (accTemplate) {
-          const acc = accTemplate.clone(true);
-          applyTint(acc);
-          group.add(acc);
-        }
-      }
-
-      group.scale.setScalar(1.18);
-      return group;
+    // Lightweight footstep dust puff pool triggered strictly on heel-strike
+    type StepPuff = { sprite: THREE.Sprite; vx: number; vy: number; vz: number; age: number; life: number };
+    const stepPuffs: StepPuff[] = [];
+    const spawnStepPuff = (x: number, z: number) => {
+      if (useGameStore.getState().reducedEffects || stepPuffs.length >= 28) return;
+      const mat = new THREE.SpriteMaterial({
+        map: pbr.softGlow,
+        color: "#e6dbc6",
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(x + (Math.random() - 0.5) * 0.22, 0.12, z + (Math.random() - 0.5) * 0.22);
+      sp.scale.set(0.28, 0.24, 1);
+      scene.add(sp);
+      stepPuffs.push({
+        sprite: sp,
+        vx: (Math.random() - 0.5) * 0.32,
+        vy: 0.35 + Math.random() * 0.25,
+        vz: (Math.random() - 0.5) * 0.32,
+        age: 0,
+        life: 0.42,
+      });
     };
 
     // Networking, movement & camera zoom/inspection controls
@@ -850,29 +819,32 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
       }
 
-      // Update guests with contact shadow AO discs
+      // Update guests with articulated biomechanical rigs, mutual glance & contact AO
       const sampled = interpolator.sample(Date.now());
       const validIds = new Set<string>();
       const localId = state.playerId;
+      const tSec = now * 0.001;
 
-      for (const p of room.players) {
+      for (let pIdx = 0; pIdx < room.players.length; pIdx++) {
+        const p = room.players[pIdx];
         validIds.add(p.id);
         const isLocal = p.id === localId;
         const desiredKey = `${appearanceKey(p.appearance)}:${p.eliminated ? "g" : "a"}:${assetsReady ? "1" : "0"}`;
         let node = guestNodes.get(p.id);
 
         if (!node) {
+          const seed = (pIdx + 1) * 0.37;
           const root = new THREE.Group();
-          const modelGroup = buildGuestModel(p.appearance, p.eliminated);
-          root.add(modelGroup);
+          const rig = buildArticulatedGuestRig(p.appearance, p.eliminated, modelCache, seed);
+          root.add(rig.root);
 
           // Grounded radial contact shadow beneath every guest character
           const shadowAO = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.38, 1.38),
+            new THREE.PlaneGeometry(1.42, 1.42),
             new THREE.MeshBasicMaterial({
               map: pbr.contactAO,
               transparent: true,
-              opacity: p.eliminated ? 0.25 : 0.72,
+              opacity: p.eliminated ? 0.24 : 0.74,
               depthWrite: false,
             }),
           );
@@ -881,15 +853,27 @@ export default function Manor3D({ className = "" }: { className?: string }) {
           root.add(shadowAO);
 
           const label = makeLabelSprite(p.name, isLocal);
-          label.position.set(0, 2.42, 0);
+          label.position.set(0, 2.66, 0);
           root.add(label);
           scene.add(root);
-          node = { root, modelGroup, label, labelText: p.name, appearanceKey: desiredKey, yaw: 0 };
+          node = {
+            root,
+            rig,
+            label,
+            labelText: p.name,
+            appearanceKey: desiredKey,
+            yaw: 0,
+            prevX: 0,
+            prevZ: 0,
+            hasPrev: false,
+            seed,
+          };
           guestNodes.set(p.id, node);
         } else if (node.appearanceKey !== desiredKey) {
-          node.root.remove(node.modelGroup);
-          node.modelGroup = buildGuestModel(p.appearance, p.eliminated);
-          node.root.add(node.modelGroup);
+          node.root.remove(node.rig.root);
+          node.rig.dispose();
+          node.rig = buildArticulatedGuestRig(p.appearance, p.eliminated, modelCache, node.seed);
+          node.root.add(node.rig.root);
           node.appearanceKey = desiredKey;
         }
 
@@ -897,7 +881,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         let px = remote?.x ?? 19.5 * 32;
         let py = remote?.y ?? 23 * 32;
         let pdir: MoveDirection = remote?.dir ?? "down";
-        let anim = remote?.anim ?? (p.eliminated ? "ghost" : "idle");
+        let anim: CharacterAnimState = remote?.anim ?? (p.eliminated ? "ghost" : "idle");
 
         if (isLocal && predictor.initialized) {
           px = predictor.x;
@@ -911,24 +895,53 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         const wz = py * SCALE;
         node.root.position.set(wx, 0, wz);
 
+        // Actual world-space velocity so legs never slide against walls!
+        const speed = node.hasPrev
+          ? Math.hypot(wx - node.prevX, wz - node.prevZ) / Math.max(0.008, dt)
+          : 0;
+        node.prevX = wx;
+        node.prevZ = wz;
+        node.hasPrev = true;
+
+        // Direction facing — move smoothly toward actual velocity vector when walking
         const targetYaw = dirToYaw(pdir);
         let diff = targetYaw - node.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        node.yaw += diff * 0.22;
-        node.modelGroup.rotation.y = node.yaw;
+        node.yaw += diff * Math.min(1, dt * 12);
+        node.rig.root.rotation.y = node.yaw;
 
-        if (anim === "walk") {
-          node.modelGroup.position.y = Math.abs(Math.sin(now * 0.012)) * 0.14;
-          node.modelGroup.rotation.z = Math.sin(now * 0.012) * 0.07;
-        } else if (anim === "errand") {
-          node.modelGroup.position.y = Math.abs(Math.sin(now * 0.008)) * 0.06;
-          node.modelGroup.rotation.x = 0.12 + Math.sin(now * 0.01) * 0.08;
-        } else {
-          node.modelGroup.position.y = Math.sin(now * 0.003) * 0.03;
-          node.modelGroup.rotation.z = 0;
-          node.modelGroup.rotation.x = 0;
+        // Subtle head-turn glance toward the nearest other guest within conversation range
+        let glanceYaw: number | null = null;
+        let nearestGuestDist = 3.2;
+        for (const other of room.players) {
+          if (other.id === p.id || other.eliminated) continue;
+          const op = sampled.get(other.id);
+          if (!op) continue;
+          const odx = op.x * SCALE - wx;
+          const odz = op.y * SCALE - wz;
+          const od = Math.hypot(odx, odz);
+          if (od < nearestGuestDist && od > 0.2) {
+            nearestGuestDist = od;
+            let rel = Math.atan2(odx, odz) - node.yaw;
+            while (rel > Math.PI) rel -= Math.PI * 2;
+            while (rel < -Math.PI) rel += Math.PI * 2;
+            if (Math.abs(rel) < 1.25) glanceYaw = rel;
+          }
         }
+
+        const effectiveAnim: CharacterAnimState =
+          anim === "walk" && speed < 0.22 ? "idle" : anim;
+        const stepped = updateRigBiomechanics(
+          node.rig,
+          dt,
+          tSec,
+          speed,
+          diff,
+          effectiveAnim,
+          glanceYaw,
+        );
+        if (stepped) spawnStepPuff(wx, wz);
 
         if (isLocal) {
           let shakeX = 0;
@@ -1031,16 +1044,34 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         }
       }
 
-      // Prune departed players
+      // Prune departed players & dispose rigs cleanly
       for (const [id, node] of Array.from(guestNodes.entries())) {
         if (!validIds.has(id)) {
+          node.rig.dispose();
           scene.remove(node.root);
           guestNodes.delete(id);
         }
       }
 
+      // Advance footstep dust puffs
+      for (let i = stepPuffs.length - 1; i >= 0; i--) {
+        const pf = stepPuffs[i];
+        pf.age += dt;
+        if (pf.age >= pf.life) {
+          scene.remove(pf.sprite);
+          (pf.sprite.material as THREE.SpriteMaterial).dispose();
+          stepPuffs.splice(i, 1);
+          continue;
+        }
+        const k = pf.age / pf.life;
+        pf.sprite.position.x += pf.vx * dt;
+        pf.sprite.position.y += pf.vy * dt * (1 - k);
+        pf.sprite.position.z += pf.vz * dt;
+        pf.sprite.scale.setScalar(0.28 + k * 0.44);
+        (pf.sprite.material as THREE.SpriteMaterial).opacity = (1 - k) * 0.45;
+      }
+
       // Animate rings, gentle plant sway, candle flicker, dust motes & fireflies
-      const tSec = now * 0.001;
       const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
       for (const st of ERRAND_STATIONS) {
         const ring = stationRings.get(st.id);
@@ -1101,6 +1132,12 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       window.removeEventListener("blur", onBlur);
       renderer.domElement.removeEventListener("wheel", onWheel);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      for (const node of guestNodes.values()) node.rig.dispose();
+      guestNodes.clear();
+      for (const pf of stepPuffs) {
+        scene.remove(pf.sprite);
+        (pf.sprite.material as THREE.SpriteMaterial).dispose();
+      }
       envCtrl.dispose();
       pbr.dispose();
       composer.dispose();
