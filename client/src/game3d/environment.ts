@@ -25,7 +25,7 @@ function mulberry32(seed: number): () => number {
 }
 
 export type EnvironmentController = {
-  update: (nowMs: number, reducedEffects: boolean) => void;
+  update: (nowMs: number, reducedEffects: boolean, cameraZ?: number) => void;
   dispose: () => void;
 };
 
@@ -165,11 +165,11 @@ export function buildManorEnvironment(
   basin.position.set(pondX, -0.05, pondZ);
   scene.add(basin);
 
-  // True planar reflection via Three.js Reflector
+  // True planar reflection via Three.js Reflector (256x128 for fast ripple fillrate; culled when offscreen)
   const reflector = new Reflector(new THREE.PlaneGeometry(pondW - 0.6, pondD - 0.6), {
     clipBias: 0.003,
-    textureWidth: 512,
-    textureHeight: 256,
+    textureWidth: 256,
+    textureHeight: 128,
     color: 0x5c7594,
   });
   reflector.rotation.x = -Math.PI / 2;
@@ -180,24 +180,20 @@ export function buildManorEnvironment(
   const waterNormal = pbr.waterNormal.clone();
   waterNormal.needsUpdate = true;
   waterNormal.repeat.set(5, 3);
-  const waterNormal2 = pbr.waterNormal.clone();
-  waterNormal2.needsUpdate = true;
-  waterNormal2.repeat.set(3.5, 2.2);
 
-  const waterSurfaceMat = new THREE.MeshPhysicalMaterial({
+  const waterSurfaceMat = new THREE.MeshStandardMaterial({
     color: "#1b3a4a",
-    emissive: "#081822",
-    emissiveIntensity: 0.35,
+    emissive: "#0a1d2a",
+    emissiveIntensity: 0.38,
     normalMap: waterNormal,
     normalScale: new THREE.Vector2(0.32, 0.32),
     roughness: 0.14,
-    metalness: 0.12,
+    metalness: 0.32,
     transparent: true,
-    opacity: 0.44,
-    reflectivity: 0.9,
+    opacity: 0.48,
   });
   const waterSurface = new THREE.Mesh(
-    new THREE.PlaneGeometry(pondW - 0.4, pondD - 0.4, 24, 12),
+    new THREE.PlaneGeometry(pondW - 0.4, pondD - 0.4, 8, 4),
     waterSurfaceMat,
   );
   waterSurface.rotation.x = -Math.PI / 2;
@@ -623,21 +619,26 @@ export function buildManorEnvironment(
   }
 
   return {
-    update: (nowMs: number, reducedEffects: boolean) => {
+    update: (nowMs: number, reducedEffects: boolean, cameraZ = 10) => {
       const t = nowMs * 0.001;
       godRayUniforms.uTime.value = t;
       godRayUniforms.uOpacity.value = reducedEffects ? 0.1 : 0.24;
 
-      // Animate water ripple normal offsets
-      waterNormal.offset.x = (t * 0.025) % 1;
-      waterNormal.offset.y = (t * 0.018) % 1;
+      // Skip Reflector's second full-scene render pass whenever the north pond is offscreen!
+      const pondInRange = !reducedEffects && cameraZ < 17;
+      reflector.visible = pondInRange;
 
-      // Gentle shoreline ripple pulse
-      for (let i = 0; i < foamRings.length; i++) {
-        const ring = foamRings[i];
-        const phase = (t * 0.45 + i * 0.33) % 1;
-        ring.scale.setScalar(0.85 + phase * 1.4);
-        (ring.material as THREE.MeshBasicMaterial).opacity = reducedEffects ? 0.1 : (1 - phase) * 0.28;
+      // Animate water ripple normal offsets
+      if (cameraZ < 22) {
+        waterNormal.offset.x = (t * 0.025) % 1;
+        waterNormal.offset.y = (t * 0.018) % 1;
+
+        for (let i = 0; i < foamRings.length; i++) {
+          const ring = foamRings[i];
+          const phase = (t * 0.45 + i * 0.33) % 1;
+          ring.scale.setScalar(0.85 + phase * 1.4);
+          (ring.material as THREE.MeshBasicMaterial).opacity = reducedEffects ? 0.1 : (1 - phase) * 0.28;
+        }
       }
 
       // Subtle foliage wind sway
@@ -649,7 +650,7 @@ export function buildManorEnvironment(
 
       // Drift low-lying pond mist wisps
       for (const w of mistWisps) {
-        w.sprite.visible = !reducedEffects;
+        w.sprite.visible = pondInRange;
         if (w.sprite.visible) {
           w.sprite.position.x = w.baseX + Math.sin(t * w.speed + w.phase) * 1.8;
           (w.sprite.material as THREE.SpriteMaterial).opacity =
@@ -660,7 +661,6 @@ export function buildManorEnvironment(
     dispose: () => {
       envTarget.dispose();
       waterNormal.dispose();
-      waterNormal2.dispose();
       reflector.dispose();
       godRayMat.dispose();
       pbr.ground.map.repeat.set(1, 1);

@@ -81,7 +81,32 @@ export const useGameStore = create<GameBridgeState>((set) => ({
   setMeter: (eveningMeter, eveningGoal) => set({ eveningMeter, eveningGoal }),
   setSightings: (sightings) => set({ sightings }),
   setCurrentRoomId: (currentRoomId) => set({ currentRoomId }),
-  setNearbyPrompt: (nearbyPrompt) => set({ nearbyPrompt }),
+  setNearbyPrompt: (nearbyPrompt) =>
+    set((s) => {
+      const prev = s.nearbyPrompt;
+      if (prev === nearbyPrompt) return s;
+      if (prev && nearbyPrompt && prev.kind === nearbyPrompt.kind) {
+        if (prev.kind === "guest" && nearbyPrompt.kind === "guest" && prev.guestId === nearbyPrompt.guestId) {
+          return s;
+        }
+        if (
+          prev.kind === "errand" &&
+          nearbyPrompt.kind === "errand" &&
+          prev.station.id === nearbyPrompt.station.id
+        ) {
+          return s;
+        }
+        if (
+          prev.kind === "bell" &&
+          nearbyPrompt.kind === "bell" &&
+          prev.canRing === nearbyPrompt.canRing &&
+          prev.reason === nearbyPrompt.reason
+        ) {
+          return s;
+        }
+      }
+      return { nearbyPrompt };
+    }),
   setActiveErrand: (activeErrand) =>
     set((s) => ({
       activeErrand,

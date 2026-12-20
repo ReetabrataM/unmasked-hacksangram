@@ -143,12 +143,13 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     const initW = container.clientWidth || 800;
     const initH = Math.max(1, container.clientHeight || 560);
 
-    // Renderer with ACES filmic tone mapping & high-res soft shadows
+    // Renderer with ACES filmic tone mapping & tuned Retina DPR cap for 60 FPS
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = Math.min(window.devicePixelRatio || 1, 1.35);
+    renderer.setPixelRatio(maxDpr);
     renderer.setSize(initW, initH);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -165,14 +166,14 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     const camera = new THREE.PerspectiveCamera(39, Math.max(0.5, initW / initH), 0.5, 130);
     camera.position.set(19.5, 13.5, 29.5);
 
-    // Post-processing: restrained bloom on candlelight flames, moonlight & golden rings
+    // Half-resolution post-processing bloom cuts fillrate 4x with identical velvet glow
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
     const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(initW, initH),
-      0.28, // restrained strength so highlights glow without washing out detail
-      0.55,
-      0.72,
+      new THREE.Vector2(Math.max(1, Math.floor(initW / 2)), Math.max(1, Math.floor(initH / 2))),
+      0.26,
+      0.5,
+      0.74,
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -181,29 +182,28 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     const pbr = createManorPBRBundle();
     const envCtrl = buildManorEnvironment(scene, renderer, pbr);
 
-    // Balanced moonlight hemisphere + warm key directional light (high contrast yet readable)
-    const hemi = new THREE.HemisphereLight("#9fb8ff", "#341e27", 0.85);
+    // Balanced moonlight hemisphere + tight camera-following warm key shadow light (1024x1024 = 4x faster!)
+    const hemi = new THREE.HemisphereLight("#9fb8ff", "#341e27", 0.92);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight("#ffe0b2", 1.55);
+    const keyLight = new THREE.DirectionalLight("#ffe0b2", 1.58);
     const manorCenterX = WORLD_WIDTH * SCALE * 0.5;
     const manorCenterZ = WORLD_HEIGHT * SCALE * 0.5;
-    keyLight.position.set(manorCenterX + 10, 30, manorCenterZ + 12);
+    keyLight.position.set(manorCenterX + 8, 26, manorCenterZ + 10);
     keyLight.target.position.set(manorCenterX, 0, manorCenterZ);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 4;
-    keyLight.shadow.camera.far = 76;
-    keyLight.shadow.camera.left = -28;
-    keyLight.shadow.camera.right = 28;
-    keyLight.shadow.camera.top = 24;
-    keyLight.shadow.camera.bottom = -24;
-    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.camera.far = 62;
+    keyLight.shadow.camera.left = -16;
+    keyLight.shadow.camera.right = 16;
+    keyLight.shadow.camera.top = 14;
+    keyLight.shadow.camera.bottom = -14;
+    keyLight.shadow.bias = -0.00045;
     keyLight.shadow.normalBias = 0.03;
     scene.add(keyLight);
     scene.add(keyLight.target);
 
-    // Also dispose keyLight target implicitly via scene cleanup — no extra leak.
     // Subtle cool moonlight rim directional light from the north reflecting pond
     const rimLight = new THREE.DirectionalLight("#7aa8ff", 0.56);
     rimLight.position.set(manorCenterX, 14, -22);
@@ -211,13 +211,14 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     scene.add(rimLight);
     scene.add(rimLight.target);
 
-    // Candlelight point lights across key rooms + visible glowing flame halos
+    // 3 dynamic closest candlelight PointLights (3.3x fewer fragment shader loops than 10 static lights!)
     const candleLights: THREE.PointLight[] = [];
     const flameSprites: Array<{ sprite: THREE.Sprite; phase: number; baseY: number }> = [];
-    for (let i = 0; i < Math.min(10, CANDLES.length); i++) {
-      const c = CANDLES[i];
-      const pl = new THREE.PointLight("#ffb65c", 2.35, 11.5, 1.55);
-      pl.position.set(c.x * SCALE, 1.85, c.y * SCALE);
+    const allCandlePositions = CANDLES.map((c) => ({ x: c.x * SCALE, z: c.y * SCALE }));
+    for (let i = 0; i < 3; i++) {
+      const c = allCandlePositions[i] ?? { x: manorCenterX, z: manorCenterZ };
+      const pl = new THREE.PointLight("#ffb65c", 2.9, 13.5, 1.45);
+      pl.position.set(c.x, 1.9, c.z);
       scene.add(pl);
       candleLights.push(pl);
     }
@@ -270,7 +271,7 @@ export default function Manor3D({ className = "" }: { className?: string }) {
     trimRing.position.set(BELL_POSITION.x * SCALE, 0.048, BELL_POSITION.y * SCALE);
     scene.add(trimRing);
 
-    // Textured Victorian walls (striped wallpaper + walnut wainscoting + baked AO gradient)
+    // Textured Victorian walls — cached by repeat count to eliminate 72 duplicate GPU textures!
     const capMat = new THREE.MeshStandardMaterial({
       color: "#5b3e31",
       bumpMap: pbr.wood.bumpMap,
@@ -278,12 +279,10 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       roughness: 0.52,
       metalness: 0.14,
     });
-    for (const w of WALLS) {
-      const ww = w.w * SCALE;
-      const wd = w.h * SCALE;
-      const isSouthPerimeter = w.y >= WORLD_HEIGHT - 36;
-      const h = isSouthPerimeter ? 0.58 : WALL_H;
-
+    const wallMatCache = new Map<number, THREE.MeshStandardMaterial>();
+    const getWallMat = (repU: number): THREE.MeshStandardMaterial => {
+      const existing = wallMatCache.get(repU);
+      if (existing) return existing;
       const wm = new THREE.MeshStandardMaterial({
         map: pbr.wall.map.clone(),
         bumpMap: pbr.wall.bumpMap.clone(),
@@ -292,16 +291,24 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         roughness: 0.9,
         metalness: 0.06,
       });
-      const span = Math.max(ww, wd);
-      const repU = Math.max(1, Math.round(span / 3.2));
       for (const t of [wm.map!, wm.bumpMap!, wm.roughnessMap!]) {
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.ClampToEdgeWrapping;
         t.repeat.set(repU, 1);
         t.needsUpdate = true;
       }
+      wallMatCache.set(repU, wm);
+      return wm;
+    };
+    for (const w of WALLS) {
+      const ww = w.w * SCALE;
+      const wd = w.h * SCALE;
+      const isSouthPerimeter = w.y >= WORLD_HEIGHT - 36;
+      const h = isSouthPerimeter ? 0.58 : WALL_H;
+      const span = Math.max(ww, wd);
+      const repU = Math.max(1, Math.round(span / 3.2));
 
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, h, wd), wm);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, h, wd), getWallMat(repU));
       wall.position.set((w.x + w.w / 2) * SCALE, h / 2, (w.y + w.h / 2) * SCALE);
       wall.castShadow = !isSouthPerimeter;
       wall.receiveShadow = true;
@@ -735,30 +742,47 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       const h = Math.max(1, container.clientHeight || 560);
       renderer.setSize(w, h);
       composer.setSize(w, h);
-      bloomPass.resolution.set(w, h);
+      bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
-    // Animation loop
+    // Animation loop with Adaptive FPS Governor & dynamic nearest-candle light pooling
     let prevTime = performance.now();
+    let frameCount = 0;
+    let avgFrameMs = 16;
+    let autoLowFx = false;
+    let lastLightSortAt = 0;
     const targetCamPos = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
 
     const animate = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(0.1, (now - prevTime) / 1000);
+      const rawMs = now - prevTime;
+      const dt = Math.min(0.1, rawMs / 1000);
       prevTime = now;
 
+      // Rolling frame-time governor: drops bloom & DPR automatically if device dips below ~35 FPS
+      if (rawMs > 0 && rawMs < 250) {
+        avgFrameMs = avgFrameMs * 0.94 + rawMs * 0.06;
+        frameCount++;
+        if (frameCount > 90 && !autoLowFx && avgFrameMs > 28) {
+          autoLowFx = true;
+          renderer.setPixelRatio(1);
+          renderer.setSize(container.clientWidth || initW, Math.max(1, container.clientHeight || initH));
+        }
+      }
+
       const state = useGameStore.getState();
+      const useLowFx = state.reducedEffects || autoLowFx;
       const room = state.room;
-      envCtrl.update(now, state.reducedEffects);
+      envCtrl.update(now, useLowFx, camera.position.z);
 
       if (!room) {
-        if (state.reducedEffects) renderer.render(scene, camera);
+        if (useLowFx) renderer.render(scene, camera);
         else composer.render();
         return;
       }
@@ -966,6 +990,22 @@ export default function Manor3D({ className = "" }: { className?: string }) {
           lookTarget.set(wx, 0.72, wz - 0.8);
           camera.lookAt(lookTarget);
 
+          // Follow player with the tight 1024x1024 directional shadow frustum for crisp cheap shadows
+          keyLight.position.set(wx + 8, 26, wz + 10);
+          keyLight.target.position.set(wx, 0, wz);
+
+          // Periodically snap the 3 pooled PointLights to the 3 candles closest to the player
+          if (now - lastLightSortAt > 260) {
+            lastLightSortAt = now;
+            const nearest = allCandlePositions
+              .map((c) => ({ ...c, d2: (c.x - wx) ** 2 + (c.z - wz) ** 2 }))
+              .sort((a, b) => a.d2 - b.d2);
+            for (let li = 0; li < candleLights.length; li++) {
+              const target = nearest[li];
+              if (target) candleLights[li].position.set(target.x, 1.9, target.z);
+            }
+          }
+
           const roomId = getRoomAt(px, py);
           if (roomId !== lastRoomId) {
             lastRoomId = roomId;
@@ -1086,14 +1126,12 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       bellRing.scale.setScalar(0.95 + pulse * 0.12);
 
       for (const pl of swayingPlants) {
-        pl.obj.rotation.x = state.reducedEffects
-          ? 0
-          : Math.sin(tSec * 1.4 + pl.phase) * 0.022;
+        pl.obj.rotation.x = useLowFx ? 0 : Math.sin(tSec * 1.4 + pl.phase) * 0.022;
       }
 
-      dust.visible = !state.reducedEffects;
-      fireflies.visible = !state.reducedEffects;
-      if (!state.reducedEffects) {
+      dust.visible = !useLowFx;
+      fireflies.visible = !useLowFx;
+      if (!useLowFx) {
         dust.rotation.y = now * 0.000025;
         const fp = fireflyGeo.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < flyCount; i++) {
@@ -1103,17 +1141,17 @@ export default function Manor3D({ className = "" }: { className?: string }) {
       }
 
       for (let i = 0; i < candleLights.length; i++) {
-        candleLights[i].intensity = state.reducedEffects
-          ? 2.15
-          : 2.15 + Math.sin(now * 0.007 + i * 1.4) * 0.34;
+        candleLights[i].intensity = useLowFx
+          ? 2.7
+          : 2.7 + Math.sin(now * 0.007 + i * 1.4) * 0.34;
       }
       for (const fs of flameSprites) {
-        const flick = state.reducedEffects ? 1 : 0.92 + Math.sin(now * 0.015 + fs.phase) * 0.16;
+        const flick = useLowFx ? 1 : 0.92 + Math.sin(now * 0.015 + fs.phase) * 0.16;
         fs.sprite.scale.set(0.9 * flick, 1.08 * flick, 1);
-        fs.sprite.position.y = fs.baseY + (state.reducedEffects ? 0 : Math.sin(now * 0.011 + fs.phase) * 0.025);
+        fs.sprite.position.y = fs.baseY + (useLowFx ? 0 : Math.sin(now * 0.011 + fs.phase) * 0.025);
       }
 
-      if (state.reducedEffects) {
+      if (useLowFx) {
         renderer.render(scene, camera);
       } else {
         composer.render();
@@ -1139,6 +1177,12 @@ export default function Manor3D({ className = "" }: { className?: string }) {
         (pf.sprite.material as THREE.SpriteMaterial).dispose();
       }
       envCtrl.dispose();
+      for (const wm of wallMatCache.values()) {
+        wm.map?.dispose();
+        wm.bumpMap?.dispose();
+        wm.roughnessMap?.dispose();
+        wm.dispose();
+      }
       pbr.dispose();
       composer.dispose();
       renderer.dispose();

@@ -70,7 +70,7 @@
   font: 11px "DM Mono", monospace;
   letter-spacing: 0.7px;
   cursor: pointer;
-  backdrop-filter: blur(6px);
+  backdrop-filter: none;
 }
 .foyer-mode-btn {
   border-color: rgba(82, 242, 228, 0.55);
@@ -205,7 +205,7 @@
   background: rgba(11, 10, 18, 0.84);
   border: 1px solid rgba(216, 178, 106, 0.35);
   border-radius: 8px;
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
 }
 .meter-track {
   width: 100%;
@@ -397,7 +397,7 @@
   inset: 0;
   z-index: 420;
   background: rgba(5, 6, 12, 0.78);
-  backdrop-filter: blur(6px);
+  backdrop-filter: none;
   display: grid;
   place-items: center;
   padding: 18px;
@@ -695,7 +695,7 @@
   background: rgba(10, 12, 20, 0.9);
   border: 1px solid rgba(216, 178, 106, 0.42);
   border-radius: 8px;
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1285,7 +1285,7 @@
     0 0 0 2px rgba(7, 8, 14, 0.88),
     inset 0 0 0 1px rgba(255, 248, 226, 0.16),
     inset 0 2px 18px var(--oras-glow, rgba(228, 190, 112, 0.14));
-  backdrop-filter: blur(14px);
+  backdrop-filter: none;
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
