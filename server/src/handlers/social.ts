@@ -73,8 +73,8 @@ export function registerSocialHandlers(
       return;
     }
     const room = ctx.store.get(parsed.data.code);
-    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) {
-      ack?.({ ok: false, error: "Whispers are only open during discussion" });
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion" && room.phase !== "defense")) {
+      ack?.({ ok: false, error: "Whispers are only open during roaming or meetings" });
       return;
     }
 

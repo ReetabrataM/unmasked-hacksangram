@@ -134,7 +134,7 @@ export class ServerContext {
   ): Promise<void> {
     const isDefense = Boolean(options?.isDefense);
     const isWhisper = Boolean(options?.isWhisperReply);
-    if (!isDefense && room.phase !== "discussion") return;
+    if (!isDefense && room.phase !== "roam" && room.phase !== "discussion") return;
     if (isDefense && room.phase !== "defense") return;
 
     const bot = room.players.find(
@@ -220,7 +220,7 @@ export class ServerContext {
 
       const live = this.store.get(room.code);
       if (!live) return;
-      if (!isDefense && live.phase !== "discussion") return;
+      if (!isDefense && live.phase !== "roam" && live.phase !== "discussion") return;
       if (isDefense && (live.phase !== "defense" || live.defenseSpeakerId !== bot.id)) return;
       if (!live.players.some((p) => p.id === bot.id && !p.eliminated)) return;
 

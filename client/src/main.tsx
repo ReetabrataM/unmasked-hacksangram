@@ -19,6 +19,7 @@ import { RoamHud } from "./ui/Hud";
 import { IntroCinematic } from "./ui/IntroCinematic";
 import { Unmasking } from "./ui/Unmasking";
 import { Joystick } from "./ui/Joystick";
+import { DialogueBox } from "./ui/DialogueBox";
 import { useGameStore } from "./store/gameStore";
 import { playPower, playWhisper } from "./utils/sound";
 import {
@@ -46,8 +47,12 @@ function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const activeErrand = useGameStore((s) => s.activeErrand);
+  const activeDialogueTargetId = useGameStore((s) => s.activeDialogueTargetId);
   const nearbyPrompt = useGameStore((s) => s.nearbyPrompt);
   const setActiveErrand = useGameStore((s) => s.setActiveErrand);
+  const setActiveDialogueTargetId = useGameStore(
+    (s) => s.setActiveDialogueTargetId,
+  );
   const setStoreRoom = useGameStore((s) => s.setRoom);
   const setStorePlayerId = useGameStore((s) => s.setPlayerId);
   const setMeter = useGameStore((s) => s.setMeter);
@@ -91,18 +96,20 @@ function App() {
       if (r.phase === "lobby") {
         setPowerResult(null);
         setActiveErrand(null);
+        setActiveDialogueTargetId(null);
         stopAmbientDrone();
       } else if (r.phase === "roam") {
         startAmbientDrone();
       } else {
         setActiveErrand(null);
+        setActiveDialogueTargetId(null);
         stopAmbientDrone();
       }
       if (r.phase === "discussion" && r.meetingTriggerReason === "bell") {
         playMidnightBell();
         triggerBellShake();
       }
-      if (r.phase !== "discussion") {
+      if (r.phase !== "discussion" && r.phase !== "roam") {
         setTypingIds([]);
         setIncomingPrompt(null);
       }
@@ -129,7 +136,10 @@ function App() {
       });
     };
 
-    const onPrompt = (prompt: Interrogation) => setIncomingPrompt(prompt);
+    const onPrompt = (prompt: Interrogation) => {
+      setIncomingPrompt(prompt);
+      setActiveDialogueTargetId(prompt.fromId);
+    };
     const onWhisper = (w: Whisper) => {
       playWhisper();
       setToast(`Whisper from ${w.fromName}`);
@@ -174,7 +184,7 @@ function App() {
       socket.off("room:error", onError);
       stopAmbientDrone();
     };
-  }, [setActiveErrand, setMeter, setSightings, setStorePlayerId, setStoreRoom, triggerBellShake]);
+  }, [setActiveDialogueTargetId, setActiveErrand, setMeter, setSightings, setStorePlayerId, setStoreRoom, triggerBellShake]);
 
   // Press E to interact with nearby errand or Midnight Bell
   useEffect(() => {
@@ -182,7 +192,7 @@ function App() {
       if (e.key.toLowerCase() !== "e") return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (room?.phase === "roam" && !activeErrand) {
+      if (room?.phase === "roam" && !activeErrand && !activeDialogueTargetId) {
         triggerNearbyAction();
       }
     };
@@ -276,6 +286,7 @@ function App() {
     setIncomingPrompt(null);
     setPowerResult(null);
     setActiveErrand(null);
+    setActiveDialogueTargetId(null);
     stopAmbientDrone();
     setView("home");
   };
@@ -294,6 +305,8 @@ function App() {
           triggerBellShake();
         }
       });
+    } else if (nearbyPrompt.kind === "guest") {
+      setActiveDialogueTargetId(nearbyPrompt.guestId);
     } else if (nearbyPrompt.kind === "errand") {
       socket.emit(
         "errand:start",
@@ -370,7 +383,9 @@ function App() {
               nearbyPrompt
                 ? nearbyPrompt.kind === "bell"
                   ? "RING BELL"
-                  : "ERRAND"
+                  : nearbyPrompt.kind === "guest"
+                    ? "TALK"
+                    : "ERRAND"
                 : null
             }
             actionDisabled={
@@ -378,6 +393,24 @@ function App() {
             }
             onAction={triggerNearbyAction}
           />
+          {activeDialogueTargetId &&
+            (() => {
+              const targetGuest = room.players.find(
+                (p) => p.id === activeDialogueTargetId,
+              );
+              if (!targetGuest) return null;
+              return (
+                <DialogueBox
+                  room={room}
+                  playerId={playerId}
+                  guest={targetGuest}
+                  typingIds={typingIds}
+                  incomingPrompt={incomingPrompt}
+                  onClearPrompt={() => setIncomingPrompt(null)}
+                  onClose={() => setActiveDialogueTargetId(null)}
+                />
+              );
+            })()}
           {activeErrand && (
             <ErrandModal
               station={activeErrand}

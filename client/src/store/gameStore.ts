@@ -10,6 +10,7 @@ import type {
 export type NearbyPrompt =
   | { kind: "errand"; station: ErrandStation }
   | { kind: "bell"; canRing: boolean; reason?: string }
+  | { kind: "guest"; guestId: string; guestName: string }
   | null;
 
 type GameBridgeState = {
@@ -22,6 +23,8 @@ type GameBridgeState = {
   currentRoomId: RoomId;
   nearbyPrompt: NearbyPrompt;
   activeErrand: ErrandStation | null;
+  activeDialogueTargetId: string | null;
+  showRoomLog: boolean;
   inputPaused: boolean;
   reducedEffects: boolean;
   joystickVec: { dx: number; dy: number };
@@ -34,6 +37,8 @@ type GameBridgeState = {
   setCurrentRoomId: (roomId: RoomId) => void;
   setNearbyPrompt: (prompt: NearbyPrompt) => void;
   setActiveErrand: (station: ErrandStation | null) => void;
+  setActiveDialogueTargetId: (targetId: string | null) => void;
+  setShowRoomLog: (show: boolean) => void;
   setInputPaused: (paused: boolean) => void;
   toggleReducedEffects: () => void;
   setJoystickVec: (dx: number, dy: number) => void;
@@ -52,6 +57,8 @@ export const useGameStore = create<GameBridgeState>((set) => ({
   currentRoomId: "foyer",
   nearbyPrompt: null,
   activeErrand: null,
+  activeDialogueTargetId: null,
+  showRoomLog: false,
   inputPaused: false,
   reducedEffects: (() => {
     try {
@@ -76,7 +83,18 @@ export const useGameStore = create<GameBridgeState>((set) => ({
   setCurrentRoomId: (currentRoomId) => set({ currentRoomId }),
   setNearbyPrompt: (nearbyPrompt) => set({ nearbyPrompt }),
   setActiveErrand: (activeErrand) =>
-    set({ activeErrand, inputPaused: Boolean(activeErrand) }),
+    set((s) => ({
+      activeErrand,
+      activeDialogueTargetId: activeErrand ? null : s.activeDialogueTargetId,
+      inputPaused: Boolean(activeErrand || s.activeDialogueTargetId),
+    })),
+  setActiveDialogueTargetId: (activeDialogueTargetId) =>
+    set((s) => ({
+      activeDialogueTargetId,
+      activeErrand: activeDialogueTargetId ? null : s.activeErrand,
+      inputPaused: Boolean(activeDialogueTargetId || s.activeErrand),
+    })),
+  setShowRoomLog: (showRoomLog) => set({ showRoomLog }),
   setInputPaused: (inputPaused) => set({ inputPaused }),
   toggleReducedEffects: () =>
     set((s) => {

@@ -13,7 +13,7 @@ export function registerInterrogateHandlers(
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || room.phase !== "discussion") return;
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion")) return;
 
     const from = room.players.find((p) => p.id === session.playerId);
     const target = room.players.find(
@@ -51,7 +51,7 @@ export function registerInterrogateHandlers(
       INTERROGATION_TIMEOUT_MS,
       () => {
         const live = ctx.store.get(room.code);
-        if (!live || live.phase !== "discussion") return;
+        if (!live || (live.phase !== "roam" && live.phase !== "discussion")) return;
         const q = live.interrogations.find((x) => x.id === interrogation.id);
         if (!q || q.answered) return;
         q.answered = true;
@@ -91,7 +91,7 @@ export function registerInterrogateHandlers(
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || room.phase !== "discussion") return;
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion")) return;
 
     const q = room.interrogations.find(
       (x) =>

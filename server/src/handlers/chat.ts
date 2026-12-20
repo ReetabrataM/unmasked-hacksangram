@@ -17,7 +17,7 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) return;
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion" && room.phase !== "defense")) return;
 
     const player = room.players.find((p) => p.id === session.playerId);
     if (!player || player.eliminated || player.role !== "player") {
@@ -96,7 +96,7 @@ export function registerChatHandlers(ctx: ServerContext, socket: TypedSocket): v
     const session = ctx.getPlayerSession(socket);
     if (!session || session.code !== parsed.data.code) return;
     const room = ctx.store.get(parsed.data.code);
-    if (!room || (room.phase !== "discussion" && room.phase !== "defense")) return;
+    if (!room || (room.phase !== "roam" && room.phase !== "discussion" && room.phase !== "defense")) return;
     const player = room.players.find((p) => p.id === session.playerId);
     if (!player || player.eliminated || player.role !== "player") return;
     if (player.mutedUntil && player.mutedUntil > Date.now()) return;

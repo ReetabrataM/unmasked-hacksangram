@@ -4,7 +4,6 @@ import {
   BELL_POSITION,
   ERRAND_STATIONS,
   getRoomAt,
-  isNearPoint,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   type Appearance,
@@ -43,6 +42,8 @@ export class ManorScene extends Phaser.Scene {
   private lightingImage: Phaser.GameObjects.Image | null = null;
   private stationHalos = new Map<string, Phaser.GameObjects.Arc>();
   private bellHalo: Phaser.GameObjects.Arc | null = null;
+  private talkRing: Phaser.GameObjects.Arc | null = null;
+  private talkHint: Phaser.GameObjects.Text | null = null;
   private dustMotes: Phaser.GameObjects.Arc[] = [];
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: {
@@ -78,6 +79,24 @@ export class ManorScene extends Phaser.Scene {
       .circle(BELL_POSITION.x, BELL_POSITION.y, 38, 0xff5966, 0.12)
       .setStrokeStyle(2, 0xffd37a, 0.85)
       .setDepth(2);
+
+    // Pokemon/RPG-style proximity ring & floating "[E] TALK" cue for nearest guest
+    this.talkRing = this.add
+      .circle(0, 0, 26, 0x52f2e4, 0.08)
+      .setStrokeStyle(2, 0x52f2e4, 0.85)
+      .setVisible(false)
+      .setDepth(3);
+    this.talkHint = this.add
+      .text(0, 0, "[E] TALK", {
+        fontFamily: "'DM Mono', monospace",
+        fontSize: "9px",
+        color: "#0b0c12",
+        backgroundColor: "#f2d38a",
+        padding: { x: 5, y: 2 },
+      })
+      .setOrigin(0.5, 1)
+      .setVisible(false)
+      .setDepth(930);
 
     // Ambient floating dust motes
     for (let i = 0; i < 36; i++) {
@@ -170,6 +189,17 @@ export class ManorScene extends Phaser.Scene {
         )
         .setScale(SPRITE_SCALE)
         .setOrigin(0.5, 0.85);
+      if (!isLocal) {
+        sprite.setInteractive({ useHandCursor: true });
+        sprite.on("pointerdown", () => {
+          const st = useGameStore.getState();
+          const activeRoom = st.room;
+          if (!activeRoom || (activeRoom.phase !== "roam" && activeRoom.phase !== "lobby")) return;
+          if (activeRoom.phase === "roam") {
+            st.setActiveDialogueTargetId(id);
+          }
+        });
+      }
       const label = this.add
         .text(19.5 * 32, 23 * 32 - 48, name, {
           fontFamily: "'DM Mono', monospace",
@@ -336,39 +366,76 @@ export class ManorScene extends Phaser.Scene {
           state.setCurrentRoomId(roomId);
         }
 
-        // Check nearby errand or Midnight Bell interaction prompt
+        // Check nearby guest sprite (Pokemon-style talk), errand, or Midnight Bell
         if (room.phase === "roam" && !p.eliminated && p.role === "player") {
-          const nearBell = isNearPoint(
-            x,
-            y,
-            BELL_POSITION.x,
-            BELL_POSITION.y,
-            BELL_POSITION.radius + 14,
-          );
-          if (nearBell) {
+          type Candidate = { dist: number; x: number; y: number; prompt: NonNullable<typeof state.nearbyPrompt> };
+          let best: Candidate | null = null;
+
+          // Nearest active guest within 86 px
+          for (const other of room.players) {
+            if (other.id === localId || other.eliminated || other.role !== "player") continue;
+            const op = sampled.get(other.id);
+            if (!op) continue;
+            const d = Math.hypot(op.x - x, op.y - y);
+            if (d <= 86 && (!best || d < best.dist)) {
+              best = {
+                dist: d,
+                x: op.x,
+                y: op.y,
+                prompt: { kind: "guest", guestId: other.id, guestName: other.name },
+              };
+            }
+          }
+
+          // Midnight Bell
+          const bellDist = Math.hypot(BELL_POSITION.x - x, BELL_POSITION.y - y);
+          if (bellDist <= BELL_POSITION.radius + 14 && (!best || bellDist < best.dist)) {
             const cd = Math.ceil(Math.max(0, room.bellCooldownUntil - Date.now()) / 1000);
             const canRing = !room.myBellUsed && cd <= 0;
-            state.setNearbyPrompt({
-              kind: "bell",
-              canRing,
-              reason: room.myBellUsed
-                ? "ALREADY USED"
-                : cd > 0
-                  ? `COOLDOWN ${cd}s`
-                  : undefined,
-            });
+            best = {
+              dist: bellDist,
+              x: BELL_POSITION.x,
+              y: BELL_POSITION.y,
+              prompt: {
+                kind: "bell",
+                canRing,
+                reason: room.myBellUsed
+                  ? "ALREADY USED"
+                  : cd > 0
+                    ? `COOLDOWN ${cd}s`
+                    : undefined,
+              },
+            };
+          }
+
+          // Errand stations
+          for (const st of ERRAND_STATIONS) {
+            if (room.myCompletedErrands.includes(st.id)) continue;
+            const d = Math.hypot(st.x - x, st.y - y);
+            if (d <= st.radius + 16 && (!best || d < best.dist)) {
+              best = {
+                dist: d,
+                x: st.x,
+                y: st.y,
+                prompt: { kind: "errand", station: st },
+              };
+            }
+          }
+
+          state.setNearbyPrompt(best ? best.prompt : null);
+
+          if (best && best.prompt.kind === "guest") {
+            const bobY = Math.sin(time * 0.008) * 3;
+            this.talkRing?.setVisible(true).setPosition(best.x, best.y - 4);
+            this.talkHint?.setVisible(true).setPosition(best.x, best.y - 68 + bobY);
           } else {
-            const nearStation = ERRAND_STATIONS.find(
-              (st) =>
-                !room.myCompletedErrands.includes(st.id) &&
-                isNearPoint(x, y, st.x, st.y, st.radius + 16),
-            );
-            state.setNearbyPrompt(
-              nearStation ? { kind: "errand", station: nearStation } : null,
-            );
+            this.talkRing?.setVisible(false);
+            this.talkHint?.setVisible(false);
           }
         } else {
           state.setNearbyPrompt(null);
+          this.talkRing?.setVisible(false);
+          this.talkHint?.setVisible(false);
         }
       }
     }
