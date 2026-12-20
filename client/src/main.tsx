@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type {
   Interrogation,
@@ -34,7 +34,10 @@ import {
 import "./styles.css";
 
 function App() {
-  const [view, setView] = useState<"home" | "auth" | "lobby" | "game">("home");
+  const [view, setView] = useState<"home" | "auth" | "lobby" | "game">(
+    () => (window.location.pathname === "/game" ? "auth" : "home"),
+  );
+  const leavingRef = useRef(false);
   const [connected, setConnected] = useState(socket.connected);
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -64,6 +67,11 @@ function App() {
   const setSightings = useGameStore((s) => s.setSightings);
   const triggerBellShake = useGameStore((s) => s.triggerBellShake);
 
+  const navigate = (path: string, nextView: "home" | "auth" | "lobby" | "game") => {
+    window.history.pushState({}, "", path);
+    setView(nextView);
+  };
+
   useEffect(() => {
     const urlCode = new URLSearchParams(window.location.search).get("room");
     if (urlCode) {
@@ -73,6 +81,7 @@ function App() {
     }
 
     const attemptRejoin = () => {
+      if (leavingRef.current || window.location.pathname === "/") return;
       const saved = loadSession();
       if (!saved) return;
       socket.emit("room:rejoin", saved, (res) => {
@@ -94,6 +103,7 @@ function App() {
     const onDisconnect = () => setConnected(false);
 
     const onState = (r: PublicRoom) => {
+      if (leavingRef.current) return;
       setRoom(r);
       setStoreRoom(r);
       setError("");
@@ -174,6 +184,17 @@ function App() {
     socket.on("power:result", onPowerResult);
     socket.on("room:error", onError);
 
+    const onPopState = () => {
+      if (window.location.pathname === "/") {
+        clearSession();
+        setRoom(null);
+        setView("home");
+      } else if (window.location.pathname === "/game") {
+        setView((current) => current === "lobby" || current === "game" ? current : "auth");
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+
     if (socket.connected) {
       setConnected(true);
       attemptRejoin();
@@ -190,6 +211,7 @@ function App() {
       socket.off("whisper:incoming", onWhisper);
       socket.off("power:result", onPowerResult);
       socket.off("room:error", onError);
+      window.removeEventListener("popstate", onPopState);
       stopAmbientDrone();
     };
   }, [setActiveDialogueTargetId, setActiveErrand, setMeter, setSightings, setStorePlayerId, setStoreRoom, triggerBellShake]);
@@ -246,6 +268,8 @@ function App() {
   const handleCreate = () => {
     unlockAudio();
     if (!validateName()) return;
+    leavingRef.current = false;
+    if (window.location.pathname !== "/game") window.history.pushState({}, "", "/game");
     socket.emit("room:create", { name: name.trim() }, (res) => {
       if ("error" in res) {
         setError(res.error);
@@ -266,6 +290,8 @@ function App() {
       setError("Enter a room code");
       return;
     }
+    leavingRef.current = false;
+    if (window.location.pathname !== "/game") window.history.pushState({}, "", "/game");
     socket.emit(
       "room:join",
       { name: name.trim(), code: roomCode.trim().toUpperCase() },
@@ -284,6 +310,7 @@ function App() {
   };
 
   const handleLeave = () => {
+    leavingRef.current = true;
     if (room?.code) socket.emit("room:leave", { code: room.code });
     clearSession();
     setRoom(null);
@@ -297,6 +324,7 @@ function App() {
     setActiveErrand(null);
     setActiveDialogueTargetId(null);
     stopAmbientDrone();
+    window.history.replaceState({}, "", "/");
     setView("home");
   };
 
@@ -339,15 +367,15 @@ function App() {
     <Shell
       connected={connected}
       view={view}
-      onEnter={() => setView("auth")}
+      onEnter={() => navigate("/game", "auth")}
       onHome={() => {
         setInvited(false);
-        setView("home");
+        navigate("/", "home");
       }}
     >
       {toast && <div className="floating-toast">{toast}</div>}
       {view === "home" && (
-        <HomeView onEnter={() => setView("auth")} connected={connected} />
+        <HomeView onEnter={() => navigate("/game", "auth")} connected={connected} />
       )}
       {view === "auth" && (
         <AuthView
@@ -361,7 +389,7 @@ function App() {
           onJoin={handleJoin}
           onBack={() => {
             setInvited(false);
-            setView("home");
+            navigate("/", "home");
           }}
         />
       )}
