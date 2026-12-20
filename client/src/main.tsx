@@ -113,7 +113,10 @@ function App() {
     socket.on("power:result", onPowerResult);
     socket.on("room:error", onError);
 
-    if (socket.connected) attemptRejoin();
+    if (socket.connected) {
+      setConnected(true);
+      attemptRejoin();
+    }
 
     return () => {
       socket.off("connect", onConnect);
@@ -128,11 +131,20 @@ function App() {
   }, []);
 
   useEffect(() => {
+    document.body.dataset.view = view;
+    if (view === "home") window.scrollTo(0, 0);
+  }, [view]);
+
+  useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) =>
         entries.forEach(
-          (entry) =>
-            entry.isIntersecting && entry.target.classList.add("is-visible"),
+          (entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              observer.unobserve(entry.target);
+            }
+          },
         ),
       { threshold: 0.18 },
     );
@@ -140,9 +152,11 @@ function App() {
       .querySelectorAll(
         ".reveal-on-scroll, .protocolsteps article, .atmosphere, .playercard",
       )
-      .forEach((element) => observer.observe(element));
+      .forEach((element) => {
+        if (!element.classList.contains("is-visible")) observer.observe(element);
+      });
     return () => observer.disconnect();
-  }, [view]);
+  }, [view, room?.phase, room?.players.length]);
 
   const validateName = () => {
     if (!name.trim()) {
@@ -204,9 +218,19 @@ function App() {
   const isHost = Boolean(room && playerId && room.hostId === playerId);
 
   return (
-    <Shell connected={connected}>
+    <Shell
+      connected={connected}
+      view={view}
+      onEnter={() => setView("auth")}
+      onHome={() => {
+        setInvited(false);
+        setView("home");
+      }}
+    >
       {toast && <div className="floating-toast">{toast}</div>}
-      {view === "home" && <HomeView onEnter={() => setView("auth")} />}
+      {view === "home" && (
+        <HomeView onEnter={() => setView("auth")} connected={connected} />
+      )}
       {view === "auth" && (
         <AuthView
           name={name}

@@ -24,16 +24,17 @@ import { SERVER_URL, socket } from "../socket";
 import { InviteModal, useInviteUrl } from "../components/InviteModal";
 import { BADGE_DEFS, loadStats } from "../utils/badges";
 
+// Cool "signal" palette shared by lobby seats, roster, chat bubbles and vote cards.
 const colors = [
-  "#ff4e5c",
-  "#54c7ff",
-  "#ad86ff",
-  "#f5b64c",
-  "#51d5a4",
-  "#ff8f58",
-  "#f472b6",
-  "#a3e635",
-  "#38bdf8",
+  "#8ea6ff",
+  "#5cc8ff",
+  "#b39dff",
+  "#6c8cff",
+  "#77d9ff",
+  "#a78bfa",
+  "#7c9bff",
+  "#5ad1f0",
+  "#c4b5fd",
 ];
 
 const CATEGORIES = ["any", "ethics", "tech", "culture", "hypothetical", "desi", "bangla"];
@@ -189,7 +190,7 @@ export function LobbyView({
                   })
                 }
               >
-                LAUNCH DAILY CHALLENGE <ArrowRight size={15} />
+                Launch daily challenge <ArrowRight size={15} />
               </button>
             )}
           </div>
@@ -246,8 +247,8 @@ export function LobbyView({
               <Plus size={20} />
             </div>
             <div>
-              <b>INVITE PLAYERS</b>
-              <small>COPY INVITE LINK</small>
+              <b>Invite players</b>
+              <small>Copy invite link</small>
             </div>
           </button>
         )}
@@ -458,7 +459,7 @@ export function LobbyView({
               })
             }
           >
-            {room.players.length === 1 ? "START SOLO HUNT" : "START THE HUNT"}{" "}
+            {room.players.length === 1 ? "Start solo hunt" : "Start the hunt"}{" "}
             <ArrowRight size={17} />
           </button>
         ) : (
@@ -472,7 +473,7 @@ export function LobbyView({
         )}
         <span>{room.players.length}/8 INVESTIGATORS CONNECTED</span>
         <button className="ghost" onClick={onLeave}>
-          LEAVE
+          Leave
         </button>
       </div>
 

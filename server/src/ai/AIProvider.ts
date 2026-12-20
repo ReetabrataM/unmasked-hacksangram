@@ -54,9 +54,13 @@ export class ProviderChain implements AIProvider {
   async reply(ctx: ReplyContext): Promise<AIReply> {
     let lastError: unknown;
     for (const provider of this.providers) {
+      const startedAt = Date.now();
       try {
         const result = await provider.reply(ctx);
         if (result?.reply && !isTooSimilar(result.reply, ctx.recentAIMessages)) {
+          console.log(
+            `[ai] reply via ${provider.name} in ${Date.now() - startedAt}ms`,
+          );
           return {
             ...result,
             reply: clampReply(result.reply),

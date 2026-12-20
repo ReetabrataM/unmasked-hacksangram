@@ -50,11 +50,11 @@ export function SuspicionChart({ timeline }: { timeline: TimelineEntry[] }) {
           stroke="rgba(255,255,255,0.12)"
           strokeDasharray="3 3"
         />
-        <path d={areaPath} fill="rgba(255,89,102,0.18)" />
+        <path d={areaPath} fill="rgba(108,140,255,0.2)" />
         <path
           d={linePath}
           fill="none"
-          stroke="#ff5966"
+          stroke="#8ea6ff"
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -65,7 +65,7 @@ export function SuspicionChart({ timeline }: { timeline: TimelineEntry[] }) {
             cx={p.x}
             cy={p.y}
             r={p.entry.closestCall ? 4.5 : 3}
-            fill={p.entry.closestCall ? "#f5b64c" : "#ff5966"}
+            fill={p.entry.closestCall ? "#c4b5fd" : "#8ea6ff"}
           >
             <title>
               {p.entry.botName} ({p.entry.strategy}): {p.entry.suspicion}% —{" "}
